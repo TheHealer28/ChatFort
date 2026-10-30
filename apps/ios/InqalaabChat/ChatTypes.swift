@@ -897,7 +897,7 @@ public enum GroupFeature: String, Decodable, Feature, Hashable {
         case .reactions: return NSLocalizedString("Message reactions", comment: "chat feature")
         case .voice: return NSLocalizedString("Voice messages", comment: "chat feature")
         case .files: return NSLocalizedString("Files and media", comment: "chat feature")
-        case .simplexLinks: return NSLocalizedString("Inqalaab links", comment: "chat feature")
+        case .simplexLinks: return NSLocalizedString("ChatFort links", comment: "chat feature")
         case .reports: return NSLocalizedString("Member reports", comment: "chat feature")
         case .history: return NSLocalizedString("Visible history", comment: "chat feature")
         }
@@ -1022,8 +1022,8 @@ public enum GroupFeature: String, Decodable, Feature, Hashable {
                 }
             case .simplexLinks:
                 switch enabled {
-                case .on: return "Members can send Inqalaab links."
-                case .off: return "Inqalaab links are prohibited."
+                case .on: return "Members can send ChatFort links."
+                case .off: return "ChatFort links are prohibited."
                 }
             case .reports:
                 switch enabled {
@@ -3264,6 +3264,23 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         isReport && !isDeletedContent && meta.itemDeleted == nil
     }
 
+    /// ChatFort: a group-call message the app handles itself, never a bubble, a chat preview or a notification.
+    /// It must read fully as one, be unedited, and arrive the way the app sends it: a control in a group from the
+    /// member it names, a relayed signal in a direct chat. Anything else, even text that starts with a marker,
+    /// shows as an ordinary message.
+    public var isGroupCallHidden: Bool {
+        guard !meta.itemEdited, case let .text(text)? = content.msgContent else { return false }
+        switch chatDir {
+        case let .groupRcv(member): return GroupCallControl.parse(text)?.fromMemberId == member.memberId
+        case .groupSnd: return GroupCallControl.parse(text) != nil
+        case .directRcv, .directSnd: return GroupCallSignal.parse(text) != nil
+        case .localSnd, .localRcv: return false
+        }
+    }
+
+    /// ChatFort: a hidden message that must never show as a bubble or a chat preview.
+    public var isHiddenFromChat: Bool { content.msgContent?.isChatfortMeshLink == true || isGroupCallHidden }
+
     public var canBeDeletedForSelf: Bool {
         (content.msgContent != nil && !meta.isLive) || meta.itemDeleted != nil || isDeletedContent || mergeCategory != nil || showLocalDelete
     }
@@ -4746,11 +4763,11 @@ public enum SimplexLinkType: String, Decodable, Hashable {
 
     public var description: String {
         switch self {
-        case .contact: return NSLocalizedString("Inqalaab contact address", comment: "inqalbi link type")
-        case .invitation: return NSLocalizedString("Inqalaab one-time invitation", comment: "inqalbi link type")
-        case .group: return NSLocalizedString("Inqalaab group link", comment: "inqalbi link type")
-        case .channel: return NSLocalizedString("Inqalaab channel link", comment: "inqalbi link type")
-        case .relay: return NSLocalizedString("Inqalaab relay link", comment: "inqalbi link type")
+        case .contact: return NSLocalizedString("ChatFort contact address", comment: "inqalbi link type")
+        case .invitation: return NSLocalizedString("ChatFort one-time invitation", comment: "inqalbi link type")
+        case .group: return NSLocalizedString("ChatFort group link", comment: "inqalbi link type")
+        case .channel: return NSLocalizedString("ChatFort channel link", comment: "inqalbi link type")
+        case .relay: return NSLocalizedString("ChatFort relay link", comment: "inqalbi link type")
         }
     }
 }

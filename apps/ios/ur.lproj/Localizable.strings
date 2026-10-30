@@ -53,7 +53,7 @@
 "Emergency" = "ایمرجنسی";
 "Emergency Wipe Now" = "ابھی ایمرجنسی صفایا";
 "Link Previews Disabled" = "لنک پیش نظارہ غیر فعال";
-"Private Notifications" = "نجی اطلاعات";
+"Private Notifications" = "پرائیویٹ اطلاعات";
 "Your security dashboard" = "آپ کا سیکیورٹی ڈیش بورڈ";
 "secure" = "محفوظ";
 "Network Status" = "نیٹ ورک کی حالت";
@@ -191,7 +191,7 @@
 "Discovered" = "دریافت ہوا";
 "Offline" = "آف لائن";
 "Nearby Conversations" = "قریبی بات چیت";
-"Nearby chats are NOT private: anyone close by with the right tools can pretend to be someone else and read what you send. Don't share names, locations or plans here." = "قریبی چیٹس نجی نہیں ہیں: قریب موجود کوئی بھی شخص مناسب آلات سے کسی اور کا روپ دھار کر آپ کے بھیجے گئے پیغامات پڑھ سکتا ہے۔ یہاں نام، مقامات یا منصوبے شیئر نہ کریں۔";
+"Nearby chats are NOT private: anyone close by with the right tools can pretend to be someone else and read what you send. Don't share names, locations or plans here." = "قریبی چیٹس پرائیویٹ نہیں ہیں: قریب موجود کوئی بھی شخص مناسب آلات سے کسی اور کا روپ دھار کر آپ کے بھیجے گئے پیغامات پڑھ سکتا ہے۔ یہاں نام، مقامات یا منصوبے شیئر نہ کریں۔";
 "Others nearby see you as %@." = "قریب موجود لوگ آپ کو %@ کے نام سے دیکھتے ہیں۔";
 "No nearby peers found" = "کوئی قریبی ساتھی نہیں ملا";
 "Make sure Bluetooth and Wi-Fi are enabled" = "یقینی بنائیں کہ بلوٹوتھ اور وائی فائی فعال ہیں";
@@ -229,7 +229,12 @@
 /* ============================================ */
 /* Emergency Contacts                            */
 /* ============================================ */
-"trusted contacts selected" = "قابل اعتماد رابطے منتخب";
+"1 trusted contact selected" = "1 قابل اعتماد رابطہ منتخب";
+"%lld trusted contacts selected" = "%lld قابل اعتماد رابطے منتخب";
+"To 1 emergency contact" = "1 ایمرجنسی رابطے کو";
+"To %lld emergency contacts" = "%lld ایمرجنسی رابطوں کو";
+"Send \"%@\" to 1 emergency contact?" = "\"%@\" 1 ایمرجنسی رابطے کو بھیجیں؟";
+"Send \"%@\" to %lld emergency contacts?" = "\"%@\" %lld ایمرجنسی رابطوں کو بھیجیں؟";
 "Select trusted people from your contacts. In an emergency, send a check-in message to all of them with one tap." = "اپنے رابطوں میں سے قابل اعتماد لوگ منتخب کریں۔ ایمرجنسی میں، ایک ٹیپ سے ان سب کو چیک ان پیغام بھیجیں۔";
 "Message to send:" = "بھیجنے کا پیغام:";
 "Check-in Message" = "چیک ان پیغام";
@@ -357,8 +362,8 @@
 "Error enabling notifications" = "اطلاعات فعال کرنے میں خرابی";
 "Turn off" = "بند کریں";
 "Enable" = "فعال کریں";
-"Most private" = "سب سے زیادہ نجی";
-"More private" = "زیادہ نجی";
+"Most private" = "سب سے زیادہ پرائیویٹ";
+"More private" = "زیادہ پرائیویٹ";
 "Recommended" = "تجویز کردہ";
 "Check messages when allowed" = "اجازت ہونے پر پیغامات چیک کریں";
 "Check messages every 20 min" = "ہر 20 منٹ میں پیغامات چیک کریں";
@@ -470,7 +475,6 @@
 "Owner" = "مالک";
 "Observer" = "مبصر";
 "removed" = "ہٹایا گیا";
-"left" = "چھوڑ دیا";
 "invited" = "مدعو کیا گیا";
 "connecting" = "جڑ رہا ہے";
 "complete" = "مکمل";
@@ -633,6 +637,19 @@
 "failed" = "ناکام";
 "left" = "چھوڑ گئے";
 "not connected" = "منسلک نہیں";
+"reconnecting…" = "دوبارہ منسلک ہو رہا ہے…";
+"speaking" = "بول رہے ہیں";
+"muted" = "خاموش";
+"ringing…" = "گھنٹی بج رہی ہے…";
+"Ring" = "کال کریں";
+"Ring %@" = "%@ کو کال کریں";
+"Choose who to ring" = "منتخب کریں کس کو کال کرنی ہے";
+"Up to %lld people besides you" = "آپ کے علاوہ زیادہ سے زیادہ %lld لوگ";
+"Not connected to you directly" = "آپ سے براہ راست منسلک نہیں";
+"Ring 1 person" = "1 شخص کو کال کریں";
+"Ring %lld people" = "%lld لوگوں کو کال کریں";
+"Select a chat" = "کوئی چیٹ منتخب کریں";
+"Chat list and chat side by side" = "چیٹ فہرست اور چیٹ ساتھ ساتھ";
 "Group member" = "گروپ ممبر";
 
 /* Nearby consent + delete (v1.6.0) */
@@ -656,7 +673,7 @@
 "Linked to 1 phone" = "1 فون سے جڑا ہوا";
 "Linked to %lld phones" = "%lld فونز سے جڑا ہوا";
 "Keep ChatFort open for the best reach." = "زیادہ سے زیادہ لوگوں تک پہنچنے کے لیے ChatFort کھلا رکھیں۔";
-"In the background, this iPhone can still reach phones nearby, but most phones can't find it until ChatFort is open again." = "بیک گراؤنڈ میں بھی یہ iPhone قریبی فونز تک پہنچ سکتا ہے، لیکن ChatFort دوبارہ کھلنے تک زیادہ تر فون اسے نہیں ڈھونڈ سکتے۔";
+"In the background, this device can still reach phones nearby, but most phones can't find it until ChatFort is open again." = "بیک گراؤنڈ میں بھی یہ ڈیوائس قریبی فونز تک پہنچ سکتی ہے، لیکن ChatFort دوبارہ کھلنے تک زیادہ تر فون اسے نہیں ڈھونڈ سکتے۔";
 "Why keep ChatFort open" = "ChatFort کھلا کیوں رکھیں";
 "Everyone" = "سب";
 "Teams" = "ٹیمیں";
@@ -670,7 +687,7 @@
 "Don't use your real name. Anyone nearby can see your nickname." = "اپنا اصل نام استعمال نہ کریں۔ قریب موجود کوئی بھی آپ کا نک نیم دیکھ سکتا ہے۔";
 "Anyone nearby can read it. Never post names, plans or where people at risk are." = "قریب موجود کوئی بھی اسے پڑھ سکتا ہے۔ کبھی نام، منصوبے یا خطرے میں موجود لوگوں کی جگہ نہ لکھیں۔";
 "Only team members can read it. Share team codes face to face." = "صرف ٹیم کے ارکان اسے پڑھ سکتے ہیں۔ ٹیم کوڈ آمنے سامنے شیئر کریں۔";
-"Private messages: only the person you write to can read them." = "نجی پیغامات: انہیں صرف وہی شخص پڑھ سکتا ہے جسے آپ لکھیں۔";
+"Private messages: only the person you write to can read them." = "پرائیویٹ پیغامات: انہیں صرف وہی شخص پڑھ سکتا ہے جسے آپ لکھیں۔";
 "Bluetooth" = "Bluetooth";
 "Bluetooth makes your phone detectable nearby. Stop the crowd mesh when you don't need it." = "Bluetooth کی وجہ سے آپ کا فون قریب موجود لوگوں کو نظر آ سکتا ہے۔ ضرورت نہ ہو تو کراؤڈ میش بند کر دیں۔";
 "Battery" = "بیٹری";
@@ -733,11 +750,11 @@
 "Crowd nickname" = "کراؤڈ نک نیم";
 "Nearby now" = "ابھی قریب";
 "Nobody in reach yet. People appear here when they run ChatFort's crowd mesh nearby." = "ابھی کوئی رابطے میں نہیں۔ جب قریب کوئی ChatFort کا کراؤڈ میش چلائے گا تو وہ یہاں نظر آئے گا۔";
-"Tap someone to send a private message only they can read." = "کسی پر ٹیپ کر کے نجی پیغام بھیجیں جسے صرف وہی پڑھ سکے۔";
-"Opens a private chat" = "نجی چیٹ کھولتا ہے";
-"Private chats" = "نجی چیٹس";
-"Private: only they can read it." = "نجی: اسے صرف وہی پڑھ سکتے ہیں۔";
-"Private message" = "نجی پیغام";
+"Tap someone to send a private message only they can read." = "کسی پر ٹیپ کر کے پرائیویٹ پیغام بھیجیں جسے صرف وہی پڑھ سکے۔";
+"Opens a private chat" = "پرائیویٹ چیٹ کھولتا ہے";
+"Private chats" = "پرائیویٹ چیٹس";
+"Private: only they can read it." = "پرائیویٹ: اسے صرف وہی پڑھ سکتے ہیں۔";
+"Private message" = "پرائیویٹ پیغام";
 "Not nearby right now" = "ابھی قریب نہیں";
 "Delete conversation" = "گفتگو حذف کریں";
 "Delete this conversation?" = "یہ گفتگو حذف کریں؟";
@@ -748,7 +765,7 @@
 "Scan team code" = "ٹیم کوڈ سکین کریں";
 "Point the camera at a team QR code." = "کیمرہ ٹیم کے QR کوڈ کی طرف کریں۔";
 "New team message" = "ٹیم کا نیا پیغام";
-"New private message" = "نیا نجی پیغام";
+"New private message" = "نیا پرائیویٹ پیغام";
 "Reach everyone nearby, up to 7 hops" = "قریب موجود سب تک پہنچیں، زیادہ سے زیادہ 7 فونز کے ذریعے";
 "On" = "آن";
 "Opens the Crowd mesh" = "کراؤڈ میش کھولتا ہے";
@@ -795,7 +812,7 @@
 "Block this person?" = "اس شخص کو بلاک کریں؟";
 "Block %@" = "%@ کو بلاک کریں";
 "Block %@?" = "%@ کو بلاک کریں؟";
-"You won't see their messages in the crowd mesh, and they can't message you privately. Messages from anyone using this nickname are hidden too." = "کراؤڈ میش میں آپ کو ان کے پیغامات نظر نہیں آئیں گے، اور وہ آپ کو نجی پیغام نہیں بھیج سکیں گے۔ اس نک نیم والے ہر شخص کے پیغامات بھی چھپ جائیں گے۔";
+"You won't see their messages in the crowd mesh, and they can't message you privately. Messages from anyone using this nickname are hidden too." = "کراؤڈ میش میں آپ کو ان کے پیغامات نظر نہیں آئیں گے، اور وہ آپ کو پرائیویٹ پیغام نہیں بھیج سکیں گے۔ اس نک نیم والے ہر شخص کے پیغامات بھی چھپ جائیں گے۔";
 "No email app" = "کوئی ای میل ایپ نہیں";
 "Copy report" = "رپورٹ کاپی کریں";
 "Copy the report and send it to %@ when you're online." = "رپورٹ کاپی کریں اور آن لائن ہونے پر %@ پر بھیج دیں۔";
@@ -830,3 +847,52 @@
 "Your messages go through relay servers. They hold no accounts or contact lists, and can't read your messages or listen to your calls." = "آپ کے پیغامات ریلے سرورز سے گزرتے ہیں۔ ان پر کوئی اکاؤنٹ یا کانٹیکٹ لسٹ نہیں ہوتی، اور یہ نہ آپ کے پیغامات پڑھ سکتے ہیں نہ آپ کی کالز سن سکتے ہیں۔";
 "Runs on relay servers that hold no accounts or contact lists, and can't read your messages or listen to your calls." = "ریلے سرورز پر چلتا ہے جن پر کوئی اکاؤنٹ یا کانٹیکٹ لسٹ نہیں ہوتی، اور جو نہ آپ کے پیغامات پڑھ سکتے ہیں نہ آپ کی کالز سن سکتے ہیں۔";
 "Routed through relay servers" = "ریلے سرورز کے ذریعے روٹ کیا گیا";
+"Creating group…" = "گروپ بن رہا ہے…";
+"Inviting…" = "مدعو کیا جا رہا ہے…";
+"Invited" = "مدعو کر دیا";
+"Choose people to invite" = "مدعو کرنے کے لیے لوگ چنیں";
+"Invite %lld to group" = "%lld کو گروپ میں مدعو کریں";
+"Invite %lld to chat" = "%lld کو چیٹ میں مدعو کریں";
+"Start group call?" = "گروپ کال شروع کریں؟";
+"Everyone in %@ gets a call. Up to %d people can be on it." = "%@ میں سب کو کال جائے گی۔ زیادہ سے زیادہ %d لوگ اس پر ہو سکتے ہیں۔";
+"Call" = "کال کریں";
+"Return to call" = "کال پر واپس جائیں";
+"Rejoin the call?" = "کال میں دوبارہ شامل ہوں؟";
+"The call in %@ is still going." = "%@ میں کال ابھی جاری ہے۔";
+"Rejoin" = "دوبارہ شامل ہوں";
+"Rejoin call" = "کال میں دوبارہ شامل ہوں";
+
+/* iPad and Urdu store screenshots: labels that had no Urdu yet */
+"Groups" = "گروپس";
+"Notes" = "نوٹس";
+"Favorites" = "پسندیدہ";
+"Businesses" = "کاروبار";
+"Reports" = "رپورٹس";
+"Protected" = "محفوظ";
+"Search or paste ChatFort link" = "تلاش کریں یا ChatFort لنک پیسٹ کریں";
+"Restart the app after changing language" = "زبان بدلنے کے بعد ایپ دوبارہ کھولیں";
+"Make Encrypted Calls" = "انکرپٹڈ کالز کریں";
+"Connect with someone in the **Chats** tab, then tap the phone icon to start a secure voice or video call." = "**بات چیت** ٹیب میں کسی سے منسلک ہوں، پھر محفوظ آواز یا ویڈیو کال کے لیے فون کے نشان پر ٹیپ کریں۔";
+"%lld/6 protections active" = "%lld/6 حفاظتیں فعال";
+"%lld/5 protections active" = "%lld/5 حفاظتیں فعال";
+"%lld selected" = "%lld منتخب";
+"%lld trusted" = "%lld قابل اعتماد";
+"Sends to 1 trusted contact" = "1 قابل اعتماد رابطے کو بھیجا جائے گا";
+"Sends to %lld trusted contacts" = "%lld قابل اعتماد رابطوں کو بھیجا جائے گا";
+"Send to 1 Contact" = "1 رابطے کو بھیجیں";
+"Send to %lld Contacts" = "%lld رابطوں کو بھیجیں";
+"\"%@\"\n\nThis will be sent to 1 emergency contact." = "\"%@\"\n\nیہ 1 ایمرجنسی رابطے کو بھیجا جائے گا۔";
+"\"%@\"\n\nThis will be sent to %lld emergency contacts." = "\"%@\"\n\nیہ %lld ایمرجنسی رابطوں کو بھیجا جائے گا۔";
+"%lld times" = "%lld بار";
+"%lld hours" = "%lld گھنٹے";
+"Panic mode is configured and ready. In a real emergency, shaking your device %lld times will immediately wipe all data." = "پینک موڈ ترتیب شدہ اور تیار ہے۔ حقیقی ایمرجنسی میں اپنا ڈیوائس %lld بار ہلانے سے تمام ڈیٹا کا فوراً صفایا ہو جائے گا۔";
+"If you don't open ChatFort within %lld hours, all data will be wiped on next launch." = "اگر آپ نے %lld گھنٹوں کے اندر ChatFort نہ کھولا تو اگلی بار کھولنے پر تمام ڈیٹا کا صفایا ہو جائے گا۔";
+"Last opened: %@ ago" = "آخری بار کھولا: %@ پہلے";
+"%lld connected, %lld found nearby" = "%lld منسلک، %lld قریب میں ملے";
+"ChatFort links" = "چیٹ فورٹ لنکس";
+"ChatFort contact address" = "چیٹ فورٹ رابطہ ایڈریس";
+"ChatFort one-time invitation" = "چیٹ فورٹ ایک وقتی دعوت";
+"ChatFort group link" = "چیٹ فورٹ گروپ لنک";
+"ChatFort channel link" = "چیٹ فورٹ چینل لنک";
+"ChatFort relay link" = "چیٹ فورٹ ریلے لنک";
+"ChatFort links not allowed" = "چیٹ فورٹ لنکس کی اجازت نہیں";

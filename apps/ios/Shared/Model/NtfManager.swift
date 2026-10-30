@@ -220,7 +220,7 @@ class NtfManager: NSObject, UNUserNotificationCenterDelegate, ObservableObject {
                         title: NSLocalizedString("Reject", comment: "reject incoming call via notification")
                     )
                 ],
-                intentIdentifiers: ["INSendMessageIntent"],
+                intentIdentifiers: [],
                 hiddenPreviewsBodyPlaceholder: NSLocalizedString("Incoming call", comment: "notification")
             ),
             UNNotificationCategory(
@@ -289,7 +289,7 @@ class NtfManager: NSObject, UNUserNotificationCenterDelegate, ObservableObject {
 
     func notifyCallInvitation(_ invitation: RcvCallInvitation) {
         logger.debug("NtfManager.notifyCallInvitation")
-        addNotification(createCallCommunicationNtf(invitation, 0), id: callInvitationNtfId)
+        addNotification(createCallInvitationNtf(invitation, 0), id: callInvitationNtfId)
     }
 
     func setNtfBadgeCount(_ count: Int) {

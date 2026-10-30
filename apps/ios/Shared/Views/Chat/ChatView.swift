@@ -39,6 +39,10 @@ struct ChatView: View {
     @State var revealedItems: Set<Int64> = Set()
     @State var theme: AppTheme = buildTheme()
     @Environment(\.dismiss) var dismiss
+    /// ChatFort: shown as the right-hand pane next to the chat list (iPad, unfolded iPhone Duo).
+    @Environment(\.chatInSplitDetail) private var chatInSplitDetail
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.presentationMode) var presentationMode
     @Environment(\.scenePhase) var scenePhase
@@ -88,6 +92,9 @@ struct ChatView: View {
 
     let userSupportScopeInfo: GroupChatScopeInfo = .memberSupport(groupMember_: nil)
 
+    /// iPad or an unfolded iPhone Duo: the wallpaper becomes a soft glow (see `splitWallpaperBlur`).
+    private var bigScreen: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
+
     var body: some View {
         if #available(iOS 16.0, *) {
             viewBody
@@ -118,6 +125,7 @@ struct ChatView: View {
                     view.modifier(
                         ChatViewBackground(image: wallpaperImage!, imageType: wallpaperType, background: backgroundColor, tint: tintColor)
                     )
+                    .blur(radius: bigScreen ? splitWallpaperBlur(wallpaperType) : 0, opaque: true)
             }
             // Inqalaab green tint on chat background (always shows)
             LinearGradient(
@@ -125,6 +133,9 @@ struct ChatView: View {
                 startPoint: .top,
                 endPoint: .bottom
             ).ignoresSafeArea(.all)
+            if bigScreen {
+                SplitChatScrim().ignoresSafeArea(.all)
+            }
             VStack(spacing: 0) {
                 ZStack(alignment: .bottomTrailing) {
                     if userMemberKnockingChat {
@@ -322,6 +333,15 @@ struct ChatView: View {
                 )
             }
         }
+        // ChatFort: the layout is about to switch (fold/unfold, rotation, window resize) and this view will be
+        // rebuilt: keep what's typed, so the new view can put it back.
+        .onReceive(NotificationCenter.default.publisher(for: .chatLayoutWillSwitch)) { _ in
+            guard im.secondaryIMFilter == nil, composeState.liveMessage == nil, !composeState.inProgress else { return }
+            if case .recording = composeState.voiceMessageRecordingState { return }
+            if !composeState.empty || composeState.contextItem != .noContextItem {
+                chatModel.layoutComposeStash = (chat.id, composeState)
+            }
+        }
         .onAppear {
             ConnectProgressManager.shared.cancelConnectProgress()
             scrollView.listState.onUpdateListener = onChatItemsUpdated
@@ -381,7 +401,7 @@ struct ChatView: View {
                 if chatModel.openAroundItemId != nil {
                     chatModel.openAroundItemId = nil
                 }
-            } else {
+            } else if !chatInSplitDetail {
                 dismiss()
             }
         }
@@ -581,6 +601,9 @@ struct ChatView: View {
                 }
             case let .group(groupInfo, _):
                 HStack {
+                    if GroupCallCoordinator.isEnabled && groupInfo.membership.memberActive && groupInfo.businessChat == nil {
+                        GroupCallToolbarButton(groupInfo: groupInfo)
+                    }
                     if groupInfo.canAddMembers {
                         if (chat.chatInfo.incognito) {
                             groupLinkButton()
@@ -701,7 +724,11 @@ struct ChatView: View {
                 }
             }
         }
-        if chatModel.draftChatId == cInfo.id && !composeState.forwarding,
+        if let stash = chatModel.layoutComposeStash, stash.chatId == cInfo.id, im.secondaryIMFilter == nil {
+            // ChatFort: typed before the layout switched.
+            chatModel.layoutComposeStash = nil
+            composeState = stash.state
+        } else if chatModel.draftChatId == cInfo.id && !composeState.forwarding,
            let draft = chatModel.draft {
             composeState = draft
         }
@@ -813,13 +840,14 @@ struct ChatView: View {
                         .padding(.top, 8)
                     } else {
                         let voiceNoFrame = voiceWithoutFrame(ci)
-                        let maxWidth = cInfo.chatType == .group
+                        // ChatFort: capped on wide screens (iPad, unfolded iPhone Duo) so bubbles and photos stay readable.
+                        let maxWidth = min(cInfo.chatType == .group
                         ? voiceNoFrame
                         ? (g.size.width - 28) - 42
                         : (g.size.width - 28) * 0.84 - 42
                         : voiceNoFrame
                         ? (g.size.width - 32)
-                        : (g.size.width - 32) * 0.84
+                        : (g.size.width - 32) * 0.84, 620)
                         ChatItemWithMenu(
                             im: im,
                             chat: $chat,

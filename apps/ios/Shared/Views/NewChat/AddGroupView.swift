@@ -25,6 +25,7 @@ struct AddGroupView: View {
     @State private var showInvalidNameAlert = false
     @State private var groupLink: GroupLink?
     @State private var groupLinkMemberRole: GroupMemberRole = .member
+    @State private var creating = false
 
     var body: some View {
         if let chat = chat, let groupInfo = groupInfo {
@@ -92,10 +93,6 @@ struct AddGroupView: View {
 
             Section {
                 groupNameTextField()
-                Button(action: createGroup) {
-                    settingsRow("checkmark", color: theme.colors.primary) { Text("Create group") }
-                }
-                .disabled(!canCreateProfile())
                 IncognitoToggle(incognitoEnabled: $incognitoDefault)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -108,6 +105,25 @@ struct AddGroupView: View {
                     focusDisplayName = false
                 }
             }
+
+            // ChatFort: a real button that shows it's working, not a plain list row.
+            Section {
+                Button(action: createGroup) {
+                    HStack(spacing: 8) {
+                        if creating {
+                            ProgressView().tint(.white)
+                            Text("Creating group…")
+                        } else {
+                            Image(systemName: "person.3.fill")
+                            Text("Create group")
+                        }
+                    }
+                }
+                .buttonStyle(OnboardingButtonStyle(isDisabled: !canCreateProfile() || creating))
+                .disabled(!canCreateProfile() || creating)
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
         }
         .onAppear() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -183,7 +199,15 @@ struct AddGroupView: View {
     }
 
     func createGroup() {
+        guard !creating else { return }
         focusDisplayName = false
+        creating = true
+        // Let the button show "Creating group…" before the (blocking) call.
+        DispatchQueue.main.async { createGroup_() }
+    }
+
+    private func createGroup_() {
+        defer { creating = false }
         do {
             profile.displayName = profile.displayName.trimmingCharacters(in: .whitespaces)
             profile.groupPreferences = GroupPreferences(history: GroupPreference(enable: .on))
@@ -193,6 +217,7 @@ struct AddGroupView: View {
             }
             let c = Chat(chatInfo: .group(groupInfo: gInfo, groupChatScope: nil), chatItems: [])
             m.addChat(c)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
             withAnimation {
                 groupInfo = gInfo
                 chat = c

@@ -13,6 +13,7 @@ struct DeveloperView: View {
     @EnvironmentObject var theme: AppTheme
     @AppStorage(DEFAULT_DEVELOPER_TOOLS) private var developerTools = false
     @AppStorage(GROUP_DEFAULT_CONFIRM_DB_UPGRADES, store: groupDefaults) private var confirmDatabaseUpgrades = false
+    @AppStorage(DEFAULT_SPLIT_CHAT_LAYOUT_OFF) private var splitChatLayoutOff = false
     @State private var hintsUnchanged = hintDefaultsUnchanged()
     @Environment(\.colorScheme) var colorScheme
 
@@ -52,6 +53,10 @@ struct DeveloperView: View {
                     Section {
                         settingsRow("internaldrive", color: theme.colors.secondary) {
                             Toggle("Confirm database upgrades", isOn: $confirmDatabaseUpgrades)
+                        }
+                        // ChatFort: on an iPad or an unfolded iPhone Duo; off gives one column, as on a phone.
+                        settingsRow("rectangle.split.2x1", color: theme.colors.secondary) {
+                            Toggle("Chat list and chat side by side", isOn: Binding(get: { !splitChatLayoutOff }, set: { splitChatLayoutOff = !$0 }))
                         }
                         NavigationLink {
                             StorageView()

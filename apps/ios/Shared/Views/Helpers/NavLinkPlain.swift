@@ -18,6 +18,8 @@ struct NavLinkPlain<Label: View>: View {
     var body: some View {
         ZStack {
             Button("") {
+                // Side by side, the chat that's already open stays as it is (reopening would reload it).
+                if ChatModel.shared.splitLayoutActive && ChatModel.shared.chatId == chatId { return }
                 ItemsModel.shared.loadOpenChat(chatId)
             }
             .disabled(disabled)

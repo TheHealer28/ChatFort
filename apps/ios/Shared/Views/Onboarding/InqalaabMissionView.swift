@@ -11,21 +11,22 @@ import InqalaabChat
 
 struct InqalaabMissionView: View {
     @State private var securityPledgeActive = false
+    @Environment(\.onboardingScale) private var s
 
     var body: some View {
         GeometryReader { g in
             ScrollView {
                 VStack(spacing: 0) {
-                    Spacer().frame(height: 50)
+                    Spacer().frame(height: 50 * s)
 
                     // Mission header
                     Image(systemName: "megaphone.fill")
-                        .font(.system(size: 50))
+                        .font(.system(size: 50 * s))
                         .foregroundColor(.green)
                         .padding(.bottom, 16)
 
                     Text("Our Mission")
-                        .font(.system(size: 34, weight: .bold))
+                        .font(.system(size: 34 * s, weight: .bold))
                         .foregroundColor(.white)
                         .padding(.bottom, 8)
 
@@ -35,7 +36,7 @@ struct InqalaabMissionView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 30)
 
-                    Spacer().frame(height: 40)
+                    Spacer().frame(height: 40 * s)
 
                     // Values
                     VStack(alignment: .leading, spacing: 24) {
@@ -66,7 +67,7 @@ struct InqalaabMissionView: View {
                     }
                     .padding(.horizontal, 30)
 
-                    Spacer().frame(height: 48)
+                    Spacer().frame(height: 48 * s)
 
                     // Continue button
                     ZStack {
@@ -88,9 +89,11 @@ struct InqalaabMissionView: View {
                     }
                     .padding(.horizontal, 25)
 
-                    Spacer().frame(height: 30)
+                    Spacer().frame(height: 30 * s)
                 }
-                .frame(minHeight: g.size.height)
+                // Readable line length on an iPad or an unfolded iPhone Duo.
+                .frame(maxWidth: 640 * s)
+                .frame(maxWidth: .infinity, minHeight: g.size.height)
             }
         }
         .frame(maxHeight: .infinity)
@@ -118,7 +121,7 @@ struct InqalaabMissionView: View {
             Image(systemName: icon)
                 .font(.title3)
                 .foregroundColor(color)
-                .frame(width: 40, height: 40)
+                .frame(width: 40 * s, height: 40 * s)
                 .background(color.opacity(0.12))
                 .clipShape(Circle())
             VStack(alignment: .leading, spacing: 4) {

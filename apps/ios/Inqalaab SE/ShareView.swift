@@ -63,6 +63,8 @@ struct ShareView: View {
                 }
             }
         }
+        // One column in an iPad form sheet too (no empty second pane).
+        .navigationViewStyle(.stack)
         .searchable(
             text: $model.search,
             placement: .navigationBarDrawer(displayMode: .always)

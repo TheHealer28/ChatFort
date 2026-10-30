@@ -2184,6 +2184,7 @@ func getUserChatData() throws {
     let chats = try apiGetChats()
     let tags = try apiGetChatTags()
     m.updateChats(chats)
+    GroupCallHiddenItems.deleteLast(in: chats)
     let tm = ChatTagsModel.shared
     tm.activeFilter = nil
     tm.userTags = tags
@@ -2204,6 +2205,7 @@ private func getUserChatDataAsync(keepingChatId: String?) async throws {
             m.userAddress = userAddress
             m.chatItemTTL = chatItemTTL
             m.updateChats(chats, keepingChatId: keepingChatId)
+            GroupCallHiddenItems.deleteLast(in: chats)
             tm.activeFilter = nil
             tm.userTags = tags
             tm.updateChatTags(m.chats)
@@ -2414,9 +2416,32 @@ func processReceivedMsg(_ res: ChatEvent) async {
             // Inqalaab: hidden group-call control signals ride as marker-tagged
             // text messages. Never show them as bubbles or notify; route to the
             // group-call coordinator (only acts when the feature is enabled).
-            if let groupCallControl = GroupCallControl.parse(cItem.content.text) {
+            // Group-call signaling relayed by the host (mesh legs between participants): hidden
+            // the same way, on direct contact chats only.
+            // Only items that pass `isGroupCallHidden` (well-formed, unedited, from the right place) are taken;
+            // anything else that merely looks like one shows as an ordinary message.
+            if cItem.isGroupCallHidden, let groupCallSignal = GroupCallSignal.parse(cItem.content.text) {
+                if case let .direct(contact) = cInfo, active(user) {
+                    await MainActor.run {
+                        if GroupCallCoordinator.isEnabled {
+                            GroupCallCoordinator.shared.handleSignal(groupCallSignal, from: contact)
+                        }
+                    }
+                }
+                let delType = cInfo.chatType
+                let delId = cInfo.apiId
+                let delItemId = cItem.id
+                Task {
+                    do { _ = try await apiDeleteChatItems(type: delType, id: delId, scope: nil, itemIds: [delItemId], mode: .cidmInternal) }
+                    catch { logger.error("group-call signal item delete error: \(responseError(error))") }
+                }
+                continue
+            }
+            if cItem.isGroupCallHidden, let groupCallControl = GroupCallControl.parse(cItem.content.text) {
+                // Only act on it when it really comes from the member it names (anyone could write the text).
+                let senderMemberId: String? = if case let .groupRcv(member) = cItem.chatDir { member.memberId } else { nil }
                 await MainActor.run {
-                    if GroupCallCoordinator.isEnabled {
+                    if GroupCallCoordinator.isEnabled, senderMemberId == groupCallControl.fromMemberId {
                         GroupCallCoordinator.shared.handleControl(groupCallControl, groupInfo: cInfo.groupInfo, at: cItem.meta.itemTs)
                     }
                 }
@@ -2545,7 +2570,7 @@ func processReceivedMsg(_ res: ChatEvent) async {
             m.updateGroup(groupInfo)
         }
         if m.chatId == fromContact.id {
-            ItemsModel.shared.loadOpenChat(groupInfo.id)
+            ItemsModel.shared.loadOpenChat(groupInfo.id, inPlace: true)
         }
         await MainActor.run {
             m.removeChat(fromContact.id)

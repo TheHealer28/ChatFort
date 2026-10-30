@@ -133,14 +133,21 @@ public struct GroupCallControl: Codable, Equatable {
     public var media: CallMediaType?
     /// Roster of participant memberIds, present on `.start`.
     public var participantMemberIds: [String]?
+    /// On a `.start` sent again during the call: only these members ring (older apps ignore it and ring anyone
+    /// not in a call). Nil: everyone rings, as for the first `.start`.
+    public var ringMemberIds: [String]?
+    /// On the host's `.start`: participants may ask the host to ring someone again (a `.ring` signal).
+    public var relaysRings: Bool?
 
-    public init(kind: GroupCallControlKind, instanceId: String, groupId: Int64, fromMemberId: String, media: CallMediaType? = nil, participantMemberIds: [String]? = nil) {
+    public init(kind: GroupCallControlKind, instanceId: String, groupId: Int64, fromMemberId: String, media: CallMediaType? = nil, participantMemberIds: [String]? = nil, ringMemberIds: [String]? = nil, relaysRings: Bool? = nil) {
         self.kind = kind
         self.instanceId = instanceId
         self.groupId = groupId
         self.fromMemberId = fromMemberId
         self.media = media
         self.participantMemberIds = participantMemberIds
+        self.ringMemberIds = ringMemberIds
+        self.relaysRings = relaysRings
     }
 
     /// Serialize to a sentinel-prefixed text payload suitable for a `.text` message.
@@ -158,6 +165,64 @@ public struct GroupCallControl: Codable, Equatable {
         let jsonPart = text.dropFirst(marker.count).trimmingCharacters(in: .whitespaces)
         guard let data = jsonPart.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(GroupCallControl.self, from: data)
+    }
+}
+
+// MARK: - Group call signaling relayed by the host (Inqalaab)
+// Every pair of participants has its own WebRTC leg. Two participants who aren't direct contacts can't
+// use the 1:1 call API, so their offer, answer and ICE go to the host over each one's direct contact
+// chat, and the host passes them on. Hidden like the control messages: never a bubble, never notified.
+
+public enum GroupCallSignalKind: String, Codable {
+    case offer    // WebRTC offer from the lower memberId of the pair, with the leg's media key
+    case answer   // WebRTC answer from the higher memberId
+    case ice      // more ICE candidates, or an ICE restart message (same payload as x.call.extra)
+    case end      // this leg is closing
+    case roster   // host → a participant who just joined: members already in the call
+    case ring     // participant → host: ring these members again (only if the host's `.start` has `relaysRings`)
+}
+
+public struct GroupCallSignal: Codable, Equatable {
+    /// Zero-width space + namespaced, versioned tag (distinct from the control marker).
+    public static let marker = "\u{200B}ICF-GS1"
+
+    public var kind: GroupCallSignalKind
+    /// The call instance (`GroupCallControl.instanceId`).
+    public var instanceId: String
+    public var fromMemberId: String
+    public var toMemberId: String
+    /// Offer or answer SDP, compressed exactly as in the 1:1 call responses.
+    public var sdp: String?
+    /// ICE candidates (compressed, as in the 1:1 call responses).
+    public var iceCandidates: String?
+    /// The leg's media encryption key, on `.offer` only (base64url of 32 random bytes).
+    public var aesKey: String?
+    /// Members already in the call (`.roster`), or the members to ring again (`.ring`).
+    public var memberIds: [String]?
+
+    public init(kind: GroupCallSignalKind, instanceId: String, fromMemberId: String, toMemberId: String, sdp: String? = nil, iceCandidates: String? = nil, aesKey: String? = nil, memberIds: [String]? = nil) {
+        self.kind = kind
+        self.instanceId = instanceId
+        self.fromMemberId = fromMemberId
+        self.toMemberId = toMemberId
+        self.sdp = sdp
+        self.iceCandidates = iceCandidates
+        self.aesKey = aesKey
+        self.memberIds = memberIds
+    }
+
+    public func encodedText() -> String {
+        let json = (try? JSONEncoder().encode(self))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return "\(GroupCallSignal.marker) \(json)"
+    }
+
+    /// Nil for any normal message (the marker guards ordinary text).
+    public static func parse(_ text: String) -> GroupCallSignal? {
+        guard text.hasPrefix(marker) else { return nil }
+        let jsonPart = text.dropFirst(marker.count).trimmingCharacters(in: .whitespaces)
+        guard let data = jsonPart.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(GroupCallSignal.self, from: data)
     }
 }
 

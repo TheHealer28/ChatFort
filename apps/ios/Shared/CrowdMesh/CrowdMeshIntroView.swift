@@ -35,6 +35,9 @@ struct CrowdMeshIntroView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
+                    // Readable width on an iPad or an unfolded iPhone Duo.
+                    .frame(maxWidth: 680)
+                    .frame(maxWidth: .infinity)
                     .id(Self.top)
                 }
                 .onChange(of: mesh.status) { _ in
@@ -164,7 +167,7 @@ struct CrowdMeshIntroView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Keep ChatFort open for the best reach.")
                     .font(.subheadline.weight(.semibold))
-                Text("In the background, this iPhone can still reach phones nearby, but most phones can't find it until ChatFort is open again.")
+                Text("In the background, this device can still reach phones nearby, but most phones can't find it until ChatFort is open again.")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
             }
@@ -214,6 +217,8 @@ struct CrowdMeshIntroView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
+        .frame(maxWidth: 680)
+        .frame(maxWidth: .infinity)
         .background(.bar)
     }
 

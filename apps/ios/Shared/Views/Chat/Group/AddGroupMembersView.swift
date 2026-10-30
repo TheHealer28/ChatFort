@@ -28,6 +28,8 @@ struct AddGroupMembersViewCommon: View {
     var showFooterCounter: Bool = true
     var addedMembersCb: ((Set<Int64>) -> Void)
     @State private var selectedContacts = Set<Int64>()
+    @State private var inviting = false
+    @State private var invited = false
     @State private var selectedRole: GroupMemberRole = .member
     @State private var alert: AddGroupMembersAlert?
     @State private var searchText: String = ""
@@ -92,8 +94,6 @@ struct AddGroupMembersViewCommon: View {
                             )
                         }
                         rolePicker()
-                        inviteMembersButton()
-                            .disabled(count < 1)
                     } footer: {
                         if showFooterCounter {
                             if (count >= 1) {
@@ -124,6 +124,15 @@ struct AddGroupMembersViewCommon: View {
                     }
                 }
             }
+            // ChatFort: the invite button stays in view while choosing people, and shows progress.
+            .safeAreaInset(edge: .bottom) {
+                if !membersToAdd.isEmpty {
+                    inviteMembersButton()
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.regularMaterial)
+                }
+            }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .alert(item: $alert) { alert in
@@ -152,29 +161,52 @@ struct AddGroupMembersViewCommon: View {
     }()
 
     private func inviteMembersButton() -> some View {
-        let label: LocalizedStringKey = groupInfo.businessChat == nil ? "Invite to group" : "Invite to chat"
+        let count = selectedContacts.count
+        let business = groupInfo.businessChat != nil
         return Button {
             inviteMembers()
         } label: {
-            HStack {
-                Text(label)
-                Image(systemName: "checkmark")
+            HStack(spacing: 8) {
+                if invited {
+                    Image(systemName: "checkmark.circle.fill")
+                    Text("Invited")
+                } else if inviting {
+                    ProgressView().tint(.white)
+                    Text("Inviting…")
+                } else if count == 0 {
+                    Text("Choose people to invite")
+                } else {
+                    Image(systemName: "person.badge.plus")
+                    business ? Text("Invite \(count) to chat") : Text("Invite \(count) to group")
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        .buttonStyle(OnboardingButtonStyle(isDisabled: count < 1 || inviting || invited))
+        .disabled(count < 1 || inviting || invited)
     }
 
     private func inviteMembers() {
+        guard !inviting else { return }
+        inviting = true
         Task {
             do {
                 for contactId in selectedContacts {
                     let member = try await apiAddMember(groupInfo.groupId, contactId, selectedRole)
                     await MainActor.run { _ = chatModel.upsertGroupMember(groupInfo, member) }
                 }
-                addedMembersCb(selectedContacts)
+                await MainActor.run {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    withAnimation { inviting = false; invited = true }
+                }
+                // Let "Invited" show for a moment before moving on.
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                await MainActor.run { addedMembersCb(selectedContacts) }
             } catch {
                 let a = getErrorAlert(error, "Error adding member(s)")
-                alert = .error(title: a.title, error: a.message)
+                await MainActor.run {
+                    inviting = false
+                    alert = .error(title: a.title, error: a.message)
+                }
             }
         }
     }

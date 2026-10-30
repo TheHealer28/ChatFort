@@ -271,6 +271,8 @@ let networkProxyDefault: CodableDefault<NetworkProxy> = CodableDefault(defaults:
 
 struct SettingsView: View {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dismiss) var dismiss
     @EnvironmentObject var chatModel: ChatModel
     @EnvironmentObject var sceneDelegate: SceneDelegate
@@ -280,7 +282,7 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack {
-            settingsView()
+            settingsView().modifier(BigScreenPage())
             if showProgress {
                 progressView()
             }
@@ -469,7 +471,8 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Your settings")
-        .modifier(ThemedBackground(grouped: true))
+        // On a big screen the page's green shows through (see `BigScreenPage`).
+        .if(!(horizontalSizeClass == .regular && verticalSizeClass == .regular)) { $0.modifier(ThemedBackground(grouped: true)) }
         .onDisappear {
             chatModel.showingTerminal = false
             chatModel.terminalItems = []

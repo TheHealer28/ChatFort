@@ -31,6 +31,8 @@ struct GroupChatInfoView: View {
     @State private var sendReceipts = SendReceipts.userDefault(true)
     @State private var sendReceiptsUserDefault = true
     @State private var progressIndicator = false
+    @State private var choosingWhoToRing = false
+    @State private var groupCallStarted = false
     @AppStorage(DEFAULT_DEVELOPER_TOOLS) private var developerTools = false
     @State private var searchText: String = ""
     @FocusState private var searchFocussed
@@ -540,12 +542,16 @@ struct GroupChatInfoView: View {
 
     private func startGroupCallButton() -> some View {
         Button {
-            GroupCallCoordinator.shared.startGroupCall(groupInfo: groupInfo, media: .audio)
-            dismiss()
+            choosingWhoToRing = true
         } label: {
             Label("Start group call", systemImage: "phone.connection")
         }
         .disabled(GroupCallCoordinator.shared.activeGroupCall != nil)
+        .sheet(isPresented: $choosingWhoToRing, onDismiss: {
+            if groupCallStarted { dismiss() }
+        }) {
+            GroupCallStartSheet(groupInfo: groupInfo) { groupCallStarted = true }
+        }
     }
 
     private func groupLinkButton() -> some View {

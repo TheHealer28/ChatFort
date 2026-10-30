@@ -22,6 +22,10 @@ struct CIRcvDecryptionError: View {
     @State private var alert: CIRcvDecryptionErrorAlert?
 
     @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    // Inqalaab: in a right-to-left UI the time is drawn bottom-left, so it gets its own line
+    private var metaGap: Text { layoutDirection == .rightToLeft ? textNewLine : Text(verbatim: "   ") }
 
     enum CIRcvDecryptionErrorAlert: Identifiable {
         case syncAllowedAlert(_ syncConnection: () -> Void)
@@ -125,7 +129,7 @@ struct CIRcvDecryptionError: View {
                     + Text("Fix connection")
                         .foregroundColor(syncSupported ? theme.colors.primary : theme.colors.secondary)
                         .font(.callout)
-                    + Text(verbatim: "   ")
+                    + metaGap
                     + ciMetaText(chatItem.meta, chatTTL: nil, encrypted: nil, colorMode: .transparent, showViaProxy: showSentViaProxy, showTimesamp: showTimestamp)
                 )
             }
@@ -144,7 +148,7 @@ struct CIRcvDecryptionError: View {
                 Text(chatItem.content.text)
                     .foregroundColor(.red)
                     .italic()
-                + Text(verbatim: "   ")
+                + metaGap
                 + ciMetaText(chatItem.meta, chatTTL: nil, encrypted: nil, colorMode: .transparent, showViaProxy: showSentViaProxy, showTimesamp: showTimestamp)
             }
             .padding(.horizontal, 12)

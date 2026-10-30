@@ -49,7 +49,7 @@ struct EmergencyContactsView: View {
                             Text("Emergency Contacts")
                                 .font(.title2)
                                 .fontWeight(.bold)
-                            Text("\(emergencyContactIds.count) trusted contacts selected")
+                            Text(emergencyContactIds.count == 1 ? "1 trusted contact selected" : "\(emergencyContactIds.count) trusted contacts selected")
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                         }
@@ -100,7 +100,7 @@ struct EmergencyContactsView: View {
                             Text(sendingCheckIn ? "Sending..." : "Send Check-In Now")
                                 .font(.headline)
                                 .foregroundColor(.white)
-                            Text("To \(emergencyContactIds.count) emergency contact\(emergencyContactIds.count == 1 ? "" : "s")")
+                            Text(emergencyContactIds.count == 1 ? "To 1 emergency contact" : "To \(emergencyContactIds.count) emergency contacts")
                                 .font(.caption)
                                 .foregroundColor(.white.opacity(0.8))
                         }
@@ -123,7 +123,7 @@ struct EmergencyContactsView: View {
                         Task { await sendCheckIn() }
                     }
                 } message: {
-                    Text("Send \"\(checkInMessage)\" to \(emergencyContactIds.count) emergency contact\(emergencyContactIds.count == 1 ? "" : "s")?")
+                    Text(emergencyContactIds.count == 1 ? "Send \"\(checkInMessage)\" to 1 emergency contact?" : "Send \"\(checkInMessage)\" to \(emergencyContactIds.count) emergency contacts?")
                 }
 
                 if checkInSent {

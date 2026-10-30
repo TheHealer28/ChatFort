@@ -23,6 +23,8 @@ struct NearbyMessageBubble: View {
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 4)
             }
+            // Readable on wide screens (iPad, unfolded iPhone Duo).
+            .frame(maxWidth: 560, alignment: message.isOutgoing ? .trailing : .leading)
 
             if !message.isOutgoing { Spacer(minLength: 60) }
         }

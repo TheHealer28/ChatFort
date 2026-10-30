@@ -71,8 +71,9 @@ struct ChatItemView: View {
 
     var body: some View {
         let ci = chatItem
-        if ci.content.msgContent?.isChatfortMeshLink == true {
-            // ChatFort: a hidden Crowd mesh link message not handled yet (MeshLinkBridge deletes it).
+        if ci.isHiddenFromChat {
+            // ChatFort: a hidden Crowd mesh link or group-call message not deleted yet (MeshLinkBridge /
+            // GroupCallHiddenItems delete them).
             EmptyView()
         } else if chatItem.meta.itemDeleted != nil && (!revealed || chatItem.isDeletedContent) {
             MarkedDeletedItemView(chat: chat, im: im, chatItem: chatItem)

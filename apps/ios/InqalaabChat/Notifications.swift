@@ -126,64 +126,18 @@ public func createCallInvitationNtf(_ invitation: RcvCallInvitation, _ badgeCoun
     return content
 }
 
-/// Wraps the base call notification with a Communication Notification (iOS 15+).
-/// Uses INSendMessageIntent so the system shows the caller's avatar and name
-/// prominently — the best presentation available without CallKit.
-public func createCallCommunicationNtf(_ invitation: RcvCallInvitation, _ badgeCount: Int) -> UNNotificationContent {
-    let base = createCallInvitationNtf(invitation, badgeCount)
-    guard #available(iOS 15.0, *) else { return base }
-
-    // Build INPerson for the caller
-    let handle = INPersonHandle(value: invitation.contact.id, type: .unknown)
-    var avatar: INImage? = nil
-    if let imageStr = invitation.contact.image,
-       let data = Data(base64Encoded: dropImagePrefix(imageStr)) {
-        avatar = INImage(imageData: data)
-    }
-    let caller = INPerson(
-        personHandle: handle,
-        nameComponents: nil,
-        displayName: invitation.contact.chatViewName,
-        image: avatar,
-        contactIdentifier: nil,
-        customIdentifier: invitation.contact.id,
-        isMe: false
-    )
-
-    // Apple's updating(from:) only supports INSendMessageIntent,
-    // so we use it to get the communication notification appearance
-    // (avatar, prominent sender name) even for call invitations.
-    let callText = invitation.callType.media == .video
-        ? NSLocalizedString("Incoming video call", comment: "notification")
-        : NSLocalizedString("Incoming audio call", comment: "notification")
-    let intent = INSendMessageIntent(
-        recipients: nil,
-        outgoingMessageType: .outgoingMessageText,
-        content: callText,
-        speakableGroupName: nil,
-        conversationIdentifier: invitation.contact.id,
-        serviceName: nil,
-        sender: caller,
-        attachments: nil
-    )
-
-    // Donate interaction so the system learns about this caller
-    let interaction = INInteraction(intent: intent, response: nil)
-    interaction.direction = .incoming
-    interaction.donate(completion: nil)
-
-    // Update notification content — adds avatar & prominent sender name.
-    // updating(from:) returns a new object that may lose sound/interruptionLevel,
-    // so we re-apply them on a mutable copy.
-    do {
-        let updated = try base.updating(from: intent)
-        let result = updated.mutableCopy() as! UNMutableNotificationContent
-        result.sound = UNNotificationSound(named: UNNotificationSoundName("sounds/ringtone.caf"))
-        result.interruptionLevel = .timeSensitive
-        return result
-    } catch {
-        logger.error("Communication notification update failed: \(error.localizedDescription)")
-        return base
+/// ChatFort: earlier versions told iOS about each caller (name and photo) with the call banner, and iOS kept
+/// those records for its suggestions, even with notification previews hidden. Call banners no longer do that;
+/// this removes what was already donated, once per process (the app and the NSE donated separately).
+public func deleteDonatedCallInteractionsOnce() {
+    let key = "chatfortDonatedInteractionsDeleted"
+    guard !UserDefaults.standard.bool(forKey: key) else { return }
+    INInteraction.deleteAll { error in
+        if let error {
+            logger.error("deleteDonatedCallInteractionsOnce: \(error.localizedDescription)")
+        } else {
+            UserDefaults.standard.set(true, forKey: key)
+        }
     }
 }
 

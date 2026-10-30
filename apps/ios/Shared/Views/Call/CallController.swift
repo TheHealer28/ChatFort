@@ -19,11 +19,14 @@ class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, Obse
         // Check device locale/region — safe, no StoreKit dependency
         Locale.current.regionCode == "CN"
     }()
-    static func useCallKit() -> Bool { !isInChina && callKitEnabledGroupDefault.get() }
+    /// ChatFort: the iPhone/iPad app running on a Mac. CallKit doesn't run calls there, so it would never switch the
+    /// call's audio on (neither side hears anything): calls use ChatFort's own call screen instead.
+    static let isOnMac = ProcessInfo.processInfo.isiOSAppOnMac
+    static func useCallKit() -> Bool { !isInChina && !isOnMac && callKitEnabledGroupDefault.get() }
 
-    // Lazy: never created in China where CallKit is prohibited
+    // Lazy: never created in China where CallKit is prohibited, or on a Mac
     private lazy var provider: CXProvider? = {
-        guard !CallController.isInChina else { return nil }
+        guard !CallController.isInChina, !CallController.isOnMac else { return nil }
         let configuration = CXProviderConfiguration()
         configuration.supportsVideo = true
         configuration.supportedHandleTypes = [.generic]
@@ -34,7 +37,7 @@ class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, Obse
         return CXProvider(configuration: configuration)
     }()
     private lazy var controller: CXCallController? = {
-        guard !CallController.isInChina else { return nil }
+        guard !CallController.isInChina, !CallController.isOnMac else { return nil }
         return CXCallController()
     }()
     private let callManager = CallManager()

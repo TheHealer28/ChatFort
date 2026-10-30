@@ -11,21 +11,22 @@ import InqalaabChat
 
 struct InqalaabSecurityPledgeView: View {
     @State private var createProfileActive = false
+    @Environment(\.onboardingScale) private var s
 
     var body: some View {
         GeometryReader { g in
             ScrollView {
                 VStack(spacing: 0) {
-                    Spacer().frame(height: 50)
+                    Spacer().frame(height: 50 * s)
 
                     // Shield icon
                     Image(systemName: "checkmark.shield.fill")
-                        .font(.system(size: 56))
+                        .font(.system(size: 56 * s))
                         .foregroundColor(.green)
                         .padding(.bottom, 16)
 
                     Text("Your Security Pledge")
-                        .font(.system(size: 30, weight: .bold))
+                        .font(.system(size: 30 * s, weight: .bold))
                         .foregroundColor(.white)
                         .padding(.bottom, 8)
 
@@ -33,7 +34,7 @@ struct InqalaabSecurityPledgeView: View {
                         .font(.title3)
                         .foregroundColor(.white.opacity(0.6))
 
-                    Spacer().frame(height: 36)
+                    Spacer().frame(height: 36 * s)
 
                     // Pledge items
                     VStack(alignment: .leading, spacing: 20) {
@@ -65,7 +66,7 @@ struct InqalaabSecurityPledgeView: View {
                     }
                     .padding(.horizontal, 30)
 
-                    Spacer().frame(height: 48)
+                    Spacer().frame(height: 48 * s)
 
                     // Create profile button
                     ZStack {
@@ -87,9 +88,11 @@ struct InqalaabSecurityPledgeView: View {
                     }
                     .padding(.horizontal, 25)
 
-                    Spacer().frame(height: 30)
+                    Spacer().frame(height: 30 * s)
                 }
-                .frame(minHeight: g.size.height)
+                // Readable line length on an iPad or an unfolded iPhone Duo.
+                .frame(maxWidth: 640 * s)
+                .frame(maxWidth: .infinity, minHeight: g.size.height)
             }
         }
         .frame(maxHeight: .infinity)
@@ -115,9 +118,9 @@ struct InqalaabSecurityPledgeView: View {
     private func pledgeRow(number: String, title: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 16) {
             Text(number)
-                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .font(.system(size: 18 * s, weight: .bold, design: .rounded))
                 .foregroundColor(.white)
-                .frame(width: 32, height: 32)
+                .frame(width: 32 * s, height: 32 * s)
                 .background(InqalaabGreen)
                 .clipShape(Circle())
             VStack(alignment: .leading, spacing: 4) {

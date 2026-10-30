@@ -122,7 +122,7 @@ struct CrowdMeshView: View {
         .alert(Text("Keep ChatFort open for the best reach."), isPresented: $showBackgroundNote) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("In the background, this iPhone can still reach phones nearby, but most phones can't find it until ChatFort is open again.")
+            Text("In the background, this device can still reach phones nearby, but most phones can't find it until ChatFort is open again.")
         }
     }
 

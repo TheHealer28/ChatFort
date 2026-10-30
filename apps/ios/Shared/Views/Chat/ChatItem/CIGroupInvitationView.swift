@@ -23,6 +23,11 @@ struct CIGroupInvitationView: View {
     @State private var progressByTimeout = false
 
     @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    // Inqalaab: in a right-to-left UI the time is drawn bottom-left, so it gets its own line instead of
+    // space at the end of the text (it covered English text there)
+    private var metaGap: Text { layoutDirection == .rightToLeft ? textNewLine : Text(verbatim: "   ") }
 
     var body: some View {
         let action = !chatItem.chatDir.sent && groupInvitation.status == .pending
@@ -45,7 +50,7 @@ struct CIGroupInvitationView: View {
                                 Text(chatIncognito ? "Tap to join incognito" : "Tap to join")
                                     .foregroundColor(inProgress ? theme.colors.secondary : chatIncognito ? .indigo : theme.colors.primary)
                                     .font(.callout)
-                                + Text(verbatim: "   ")
+                                + metaGap
                                 + ciMetaText(chatItem.meta, chatTTL: nil, encrypted: nil, colorMode: .transparent, showStatus: false, showEdited: false, showViaProxy: showSentViaProxy, showTimesamp: showTimestamp)
                             )
                             .overlay(DetermineWidth())
@@ -53,7 +58,7 @@ struct CIGroupInvitationView: View {
                     } else {
                         (
                             groupInvitationText()
-                            + Text(verbatim: "   ")
+                            + metaGap
                             + ciMetaText(chatItem.meta, chatTTL: nil, encrypted: nil, colorMode: .transparent, showStatus: false, showEdited: false, showViaProxy: showSentViaProxy, showTimesamp: showTimestamp)
                         )
                         .overlay(DetermineWidth())

@@ -489,20 +489,6 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
             pc.addTransceiver(of: .audio, init: screenAudioVideoInit)
             // mid = 3, screenVideo
             pc.addTransceiver(of: .video, init: screenAudioVideoInit)
-            // Inqalaab group legs: mids 4+ are pre-negotiated audio "forward
-            // slots". The group-call HOST plugs other participants' live audio
-            // tracks into these senders (sender.track is replaceable at runtime,
-            // no renegotiation), so every participant hears everyone through
-            // their single leg to the host. Negotiated in the initial offer —
-            // the answering side inherits them from SDP. Idle (nil track) unless
-            // the host fills them. 1:1 calls (groupLegMode=false) are untouched.
-            if groupLegMode {
-                let forwardInit = RTCRtpTransceiverInit()
-                forwardInit.streamIds = ["groupForward"]
-                for _ in 0..<(GROUP_CALL_MAX_PARTICIPANTS - 2) {
-                    pc.addTransceiver(of: .audio, init: forwardInit)
-                }
-            }
         } else {
             // new version
             if transceivers.count > 2 {
@@ -531,32 +517,6 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
                     let sender = pc.add(localVideoTrack, streamIds: ["micCamera"])
                     sender?.track = nil
                 }
-            }
-        }
-    }
-
-    // MARK: - Group-call audio forwarding (host side)
-
-    /// The live remote audio track of this leg (the participant's voice), used
-    /// by the group-call host to forward into other legs' slots.
-    var remoteAudioTrackForForwarding: RTCAudioTrack? {
-        activeCall?.remoteAudioTrack
-    }
-
-    /// Host side: plug other participants' audio tracks into this leg's
-    /// pre-negotiated forward slots (mids 4+, audio, "groupForward" stream).
-    /// sender.track replacement needs no renegotiation; frames re-encode and
-    /// pass through this leg's frame encryptor like the host's own mic.
-    func setForwardedAudioTracks(_ tracks: [RTCAudioTrack]) {
-        guard groupLegMode, let call = activeCall else { return }
-        let slotMids: Set<String> = Set((4..<(4 + GROUP_CALL_MAX_PARTICIPANTS - 2)).map { String($0) })
-        let slots = call.connection.transceivers.filter { t in
-            t.mediaType == .audio && t.mid != nil && slotMids.contains(t.mid)
-        }
-        for (i, slot) in slots.enumerated() {
-            let track = i < tracks.count ? tracks[i] : nil
-            if slot.sender.track !== track {
-                slot.sender.track = track
             }
         }
     }
@@ -869,14 +829,7 @@ extension WebRTCClient: RTCPeerConnectionDelegate {
                         self.activeCall?.remoteScreenVideoTrack?.add(renderer)
                     })
                     self.screenRenderers.removeAll()
-                case .unknown:
-                    // Group-call forward slots (mids 4+): another participant's
-                    // audio relayed by the host. Attach this leg's frame
-                    // decryptor so the forwarded audio decrypts (it's encrypted
-                    // with this leg's key), then it auto-plays and mixes.
-                    if self.groupLegMode, let decryptor = self.activeCall?.frameDecryptor {
-                        transceiver.receiver.setRtcFrameDecryptor(decryptor)
-                    }
+                case .unknown: ()
                 }
             }
             self.setupMuteUnmuteListener(transceiver, track)
@@ -914,7 +867,11 @@ extension WebRTCClient: RTCPeerConnectionDelegate {
                 if let frameDecryptor = activeCall?.frameDecryptor {
                     connection.receivers.forEach { $0.setRtcFrameDecryptor(frameDecryptor) }
                 }
-                let enableSpeaker: Bool = ChatModel.shared.activeCall?.localMediaSources.hasVideo == true
+                // Group legs share one audio session: keep the speaker as the user set it
+                // (each new leg used to switch it back to the earpiece).
+                let enableSpeaker: Bool = groupLegMode
+                    ? rtcAudioSession.session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+                    : ChatModel.shared.activeCall?.localMediaSources.hasVideo == true
                 setSpeakerEnabledAndConfigureSession(enableSpeaker)
             case .connected: sendConnectedEvent(connection)
             default: ()
@@ -1291,8 +1248,11 @@ extension WebRTCClient {
             }
             do {
                 let hasExternalAudioDevice = self.rtcAudioSession.session.hasExternalAudioDevice()
+                // Group calls don't use CallKit, so another app's audio (even a muted video) would interrupt
+                // the call; mixing keeps the call's sound going while the user is in another app.
+                let groupMix: AVAudioSession.CategoryOptions = self.groupLegMode ? [.mixWithOthers] : []
                 if enabled {
-                    try self.rtcAudioSession.setCategory(AVAudioSession.Category.playAndRecord.rawValue, with: [.defaultToSpeaker, .allowBluetooth, .allowAirPlay, .allowBluetoothA2DP])
+                    try self.rtcAudioSession.setCategory(AVAudioSession.Category.playAndRecord.rawValue, with: [.defaultToSpeaker, .allowBluetooth, .allowAirPlay, .allowBluetoothA2DP, groupMix])
                     try self.rtcAudioSession.setMode(AVAudioSession.Mode.videoChat.rawValue)
                     if hasExternalAudioDevice && !skipExternalDevice, let preferred = self.rtcAudioSession.session.preferredInputDevice() {
                         try self.rtcAudioSession.setPreferredInput(preferred)
@@ -1300,7 +1260,7 @@ extension WebRTCClient {
                         try self.rtcAudioSession.overrideOutputAudioPort(.speaker)
                     }
                 } else {
-                    try self.rtcAudioSession.setCategory(AVAudioSession.Category.playAndRecord.rawValue, with: [.allowBluetooth, .allowAirPlay, .allowBluetoothA2DP])
+                    try self.rtcAudioSession.setCategory(AVAudioSession.Category.playAndRecord.rawValue, with: [.allowBluetooth, .allowAirPlay, .allowBluetoothA2DP, groupMix])
                     try self.rtcAudioSession.setMode(AVAudioSession.Mode.voiceChat.rawValue)
                     try self.rtcAudioSession.overrideOutputAudioPort(.none)
                 }

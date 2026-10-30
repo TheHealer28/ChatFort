@@ -12,6 +12,7 @@ import InqalaabChat
 struct FramedItemView: View {
     @EnvironmentObject var m: ChatModel
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.layoutDirection) private var layoutDirection
     @ObservedObject var chat: Chat
     @ObservedObject var im: ItemsModel
     var chatItem: ChatItem
@@ -252,6 +253,9 @@ struct FramedItemView: View {
                 }
             }
         }
+            // Inqalaab: the accent bar would otherwise grow to any height, taking height from a reply
+            // longer than the quote and cutting it to one line
+            .fixedSize(horizontal: false, vertical: true)
             // if enable this always, size of the framed voice message item will be incorrect after end of playback
             .overlay { if case .voice = chatItem.content.msgContent {} else { DetermineWidth() } }
             .frame(minWidth: msgWidth, alignment: .leading)
@@ -310,6 +314,10 @@ struct FramedItemView: View {
     @ViewBuilder private func ciMsgContentView(_ ci: ChatItem, txtPrefix: NSAttributedString? = nil) -> some View {
         let text = ci.meta.isLive ? ci.content.msgContent?.text ?? ci.text : ci.text
         let rtl = isRightToLeft(text)
+        // Inqalaab: text keeps its own alignment in either UI direction. The time is drawn in the
+        // trailing corner, so it shares the last line only for LTR text in an LTR UI; otherwise it
+        // gets its own line, as RTL text always had.
+        let rtlUI = layoutDirection == .rightToLeft
         let ft = text == "" ? [] : ci.formattedText
         let v = MsgContentView(
             chat: chat,
@@ -319,11 +327,11 @@ struct FramedItemView: View {
             meta: ci.meta,
             mentions: ci.mentions,
             userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
-            rightToLeft: rtl,
+            metaOnNewLine: rtl || rtlUI,
             prefix: txtPrefix
         )
         .environment(\.containerBackground, UIColor(chatItemFrameColor(ci, theme)))
-        .multilineTextAlignment(rtl ? .trailing : .leading)
+        .multilineTextAlignment(rtl == rtlUI ? .leading : .trailing)
         .padding(.vertical, 6)
         .padding(.horizontal, 12)
         .overlay(DetermineWidth())

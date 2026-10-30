@@ -18,8 +18,12 @@ struct PasscodeView: View {
 
     var submit: () -> Void
     var cancel: () -> Void
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
+        // On an iPad or an unfolded iPhone Duo the keypad keeps a phone-like size (the keys scale with the space).
+        let large = horizontalSizeClass == .regular && verticalSizeClass == .regular
         GeometryReader { g in
             if g.size.width < g.size.height * 2 / 3 {
                 verticalPasscodeView(g)
@@ -28,6 +32,7 @@ struct PasscodeView: View {
             }
         }
         .padding(.horizontal, 40)
+        .frame(maxWidth: large ? 480 : .infinity, maxHeight: large ? 860 : .infinity)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.shared.colors.background)
     }

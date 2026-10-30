@@ -20,6 +20,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _ = CallController.shared
         application.registerForRemoteNotifications()
         removePasscodesIfReinstalled()
+        deleteDonatedCallInteractionsOnce()
         prepareForLaunch()
         deleteOldChatArchive()
         return true

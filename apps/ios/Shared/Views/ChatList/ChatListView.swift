@@ -156,6 +156,14 @@ struct ChatListView: View {
     // The computed Binding in NavStackCompat was not observed by NavigationStack when
     // NavStackCompat.body was stale (same closure issue as the ForEach fix).
     @State private var chatNavigationPath: [Bool] = []
+    // ChatFort: chat list and open chat side by side when there's room both ways (iPad, unfolded iPhone Duo).
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @AppStorage(DEFAULT_SPLIT_CHAT_LAYOUT_OFF) private var splitChatLayoutOff = false
+    /// The layout in use, switched in `switchChatLayout` so the open chat and its typed text carry over.
+    @State private var splitLayout: Bool? = nil
+    /// The width the app has, from the window at first and then measured.
+    @State private var availableWidth: CGFloat = ChatListView.windowWidth
 
     // iOS 15 is required it to show/hide toolbar while chat is hidden/visible
     @State private var viewOnScreen = true
@@ -178,12 +186,77 @@ struct ChatListView: View {
     
     var body: some View {
         if #available(iOS 16.0, *) {
-            viewBody.scrollDismissesKeyboard(.immediately)
+            viewBody
+                .scrollDismissesKeyboard(.immediately)
+                .background(GeometryReader { g in
+                    Color.clear
+                        .onAppear { availableWidth = g.size.width }
+                        .onChange(of: g.size.width) { availableWidth = $0 }
+                })
         } else {
             viewBody
         }
     }
     
+    /// Side by side needs iOS 17 (split views on 16 don't always refresh the chat pane), room in both directions (an
+    /// iPhone in landscape keeps one column) and at least 800 pt across: narrower, as on an upright iPhone Duo or iPad
+    /// mini, both panes would be cramped and the chat's top bar loses the name.
+    private var wantsSplit: Bool {
+        if #available(iOS 17.0, *) {
+            return !splitChatLayoutOff && horizontalSizeClass == .regular && verticalSizeClass == .regular
+                && availableWidth >= 800
+        }
+        return false
+    }
+
+    private static var windowWidth: CGFloat {
+        let scene = UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene
+            ?? UIApplication.shared.connectedScenes.first as? UIWindowScene
+        return scene?.windows.first?.bounds.width ?? 0
+    }
+
+    private var useSplit: Bool { splitLayout ?? wantsSplit }
+
+    private func switchChatLayout(_ split: Bool) {
+        guard splitLayout != split else { return }
+        // The open chat keeps what's typed: it stashes it now, before it's rebuilt in the other layout.
+        chatModel.layoutComposeStash = nil
+        NotificationCenter.default.post(name: .chatLayoutWillSwitch, object: nil)
+        // One column shows the open chat straight away, without a push animation.
+        if !split { chatNavigationPath = chatModel.chatId == nil ? [] : [true] }
+        chatModel.splitLayoutActive = split
+        splitLayout = split
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { chatModel.layoutComposeStash = nil }
+    }
+
+    /// Our own two panes rather than a system split view: on iOS 27 its sidebar is drawn under a grey haze, and it
+    /// squeezed the list on an upright iPhone Duo.
+    @available(iOS 17.0, *)
+    private var splitChatsView: some View {
+        GeometryReader { g in
+            HStack(spacing: 0) {
+                // Its own stack: Nearby's links push inside the list column, not into the chat pane.
+                NavigationStack {
+                    // The list never touches the trailing screen edge, but on iPhone Duo (iOS 27.1) its stack still
+                    // reserves that edge's 84 pt toolbar strip. In Urdu the list is at the edge and the inset is
+                    // leading, so it stays.
+                    chatListView.ignoresSafeArea(.container, edges: .trailing)
+                }
+                .frame(width: min(max(g.size.width * 0.4, 340), 420))
+                InqalaabGreen.opacity(0.22)
+                    .frame(width: 1)
+                    .ignoresSafeArea()
+                NavigationStack { ChatSplitDetail(scrollToItemId: $scrollToItemId) }
+            }
+        }
+    }
+
+    /// On a big screen (iPad, unfolded iPhone Duo) the list sits on ChatFort's dark green, as on the welcome screens, so
+    /// it blends with the chat's glow. Phones keep the plain background.
+    private var splitListGreen: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .regular && !theme.colors.isLight
+    }
+
     private var viewBody: some View {
         ZStack(alignment: oneHandUI ? .bottomLeading : .topLeading) {
             // Inqalaab: Replaced NavStackCompat with inline NavigationStack using
@@ -191,7 +264,9 @@ struct ChatListView: View {
             // observed by NavigationStack (stale closure issue), so tapping a chat
             // called loadOpenChat but navigation never fired. Using @State + onChange
             // ensures NavigationStack sees path changes and navigates.
-            if #available(iOS 16.0, *) {
+            if #available(iOS 17.0, *), useSplit {
+                splitChatsView
+            } else if #available(iOS 16.0, *) {
                 NavigationStack(path: $chatNavigationPath) {
                     ZStack {
                         NavigationLink(value: true) { EmptyView() }
@@ -209,7 +284,8 @@ struct ChatListView: View {
                     }
                 }
                 .onChange(of: chatNavigationPath) { newPath in
-                    if newPath.isEmpty && chatModel.chatId != nil {
+                    // Not while switching to side by side: tearing this stack down mustn't close the chat.
+                    if newPath.isEmpty && chatModel.chatId != nil && splitLayout != true {
                         chatModel.chatId = nil
                     }
                 }
@@ -246,6 +322,13 @@ struct ChatListView: View {
                 }
             }
         }
+        .onAppear {
+            if splitLayout == nil {
+                splitLayout = wantsSplit
+                chatModel.splitLayoutActive = wantsSplit
+            }
+        }
+        .onChange(of: wantsSplit) { switchChatLayout($0) }
         .environmentObject(chatTagsModel)
     }
     
@@ -255,12 +338,12 @@ struct ChatListView: View {
             NearbyModeToggle()
             if nearbyModel.nearbyMode {
                 NearbyPeerListView()
-                    .background(theme.colors.background)
+                    .background(splitListGreen ? Color.clear : theme.colors.background)
             } else {
                 ZStack(alignment: .bottom) {
                     withToolbar(tm) {
                         chatList
-                            .background(theme.colors.background)
+                            .background(splitListGreen ? Color.clear : theme.colors.background)
                             .navigationBarTitleDisplayMode(.inline)
                             .navigationBarHidden(searchMode || oneHandUI)
                     }
@@ -297,6 +380,12 @@ struct ChatListView: View {
                         .padding(.bottom, oneHandSearchBarBottomPadding)
                     }
                 }
+            }
+        }
+        .background {
+            if splitListGreen {
+                LinearGradient(colors: [splitListTopGreen, splitListBottomGreen], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
             }
         }
         .onAppear {
@@ -359,6 +448,11 @@ struct ChatListView: View {
                 content()
                     .toolbarBackground(.hidden, for: .bottomBar)
                     .toolbar { bottomToolbar }
+            } else if splitListGreen {
+                content()
+                    .toolbarBackground(.visible, for: .navigationBar)
+                    .toolbarBackground(splitListTopGreen, for: .navigationBar)
+                    .toolbar { topToolbar }
             } else {
                 content()
                     .toolbarBackground(.automatic, for: .navigationBar)
@@ -459,7 +553,7 @@ struct ChatListView: View {
                     // @EnvironmentObject observation. This ensures SwiftUI re-evaluates
                     // the ForEach when chatModel.chats changes, even though the parent
                     // NavStackCompat closure is not re-evaluated.
-                    ChatListRows(parentSheet: $sheet, oneHandUI: oneHandUI)
+                    ChatListRows(parentSheet: $sheet, oneHandUI: oneHandUI, highlightOpenChat: useSplit)
                     // OneHandUI toggle removed from chat list — available in Settings > Appearance
                     // Inqalaab: AddressCreationCard removed — Safety Hub handles address creation
                 }
@@ -1055,12 +1149,107 @@ func presetTagMatchesChat(_ tag: PresetTag, _ chatInfo: ChatInfo, _ chatStats: C
 // stale NavStackCompat closure that prevents the parent from re-evaluating.
 
 /// Reactive ForEach wrapper that re-renders chat rows when chatModel.chats changes.
+// MARK: - Side by side (iPad, unfolded iPhone Duo)
+
+let DEFAULT_SPLIT_CHAT_LAYOUT_OFF = "chatfortSplitChatLayoutOff"
+
+/// ChatFort's dark green, top and bottom, as on the welcome screens.
+let splitListTopGreen = Color(red: 0.043, green: 0.102, blue: 0.071)
+let splitListBottomGreen = Color(red: 0.02, green: 0.02, blue: 0.02)
+
+extension Notification.Name {
+    /// Posted just before the chat layout switches between one column and side by side.
+    static let chatLayoutWillSwitch = Notification.Name("chatfortChatLayoutWillSwitch")
+}
+
+private struct ChatInSplitDetailKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// The chat is the right-hand pane next to the chat list, not pushed on a stack.
+    var chatInSplitDetail: Bool {
+        get { self[ChatInSplitDetailKey.self] }
+        set { self[ChatInSplitDetailKey.self] = newValue }
+    }
+}
+
+/// The right-hand pane: the open chat, or a calm placeholder. It watches the model itself, so it never shows a stale
+/// chat from an old closure.
+private struct ChatSplitDetail: View {
+    @EnvironmentObject var chatModel: ChatModel
+    @EnvironmentObject var theme: AppTheme
+    @Binding var scrollToItemId: ChatItem.ID?
+    @State private var showPlaceholder = false
+    @State private var shownChatId: ChatId? = nil
+
+    var body: some View {
+        let chatId = chatModel.chatId
+        let chat = chatId.flatMap { chatModel.getChat($0) }
+        // The open chat was deleted, or the profile changed: close it.
+        let vanished = chatId != nil && chat == nil && chatId == shownChatId
+        Group {
+            if let chatId, let chat {
+                let im = ItemsModel.shared
+                ChatView(
+                    chat: chat,
+                    im: im,
+                    mergedItems: BoxedValue(MergedItems.create(im, [])),
+                    floatingButtonModel: FloatingButtonModel(im: im),
+                    scrollToItemId: $scrollToItemId
+                )
+                .environment(\.chatInSplitDetail, true)
+                .onAppear { shownChatId = chatId }
+            } else if chatId != nil {
+                theme.colors.background.ignoresSafeArea()
+            } else {
+                placeholder.opacity(showPlaceholder ? 1 : 0)
+            }
+        }
+        // Switching chats closes the open one for a moment: don't flash the placeholder.
+        .task(id: chatId == nil) {
+            showPlaceholder = false
+            guard chatId == nil else { return }
+            try? await Task.sleep(nanoseconds: 350_000000)
+            withAnimation(.easeIn(duration: 0.2)) { showPlaceholder = true }
+        }
+        .onChange(of: vanished) { gone in
+            if gone {
+                DispatchQueue.main.async {
+                    if let id = chatModel.chatId, id == shownChatId, chatModel.getChat(id) == nil {
+                        chatModel.chatId = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 14) {
+            Image(theme.colors.isLight ? "logo" : "logo-light")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .shadow(color: InqalaabGreen.opacity(0.35), radius: 24, y: 10)
+            Text("Select a chat")
+                .font(.title3.weight(.medium))
+                .foregroundColor(theme.colors.onBackground.opacity(0.75))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The same wallpaper as an open chat, so the pane doesn't change colour when a chat opens.
+        .background { SplitChatBackdrop().ignoresSafeArea() }
+    }
+}
+
 private struct ChatListRows: View {
     @EnvironmentObject var chatModel: ChatModel
     @EnvironmentObject var chatTagsModel: ChatTagsModel
     @EnvironmentObject var theme: AppTheme
     @Binding var parentSheet: SomeSheet<AnyView>?
     var oneHandUI: Bool
+    /// Side by side: the open chat's row is highlighted.
+    var highlightOpenChat = false
 
     var body: some View {
         let cs = chatModel.chats.filter { chat in
@@ -1068,11 +1257,17 @@ private struct ChatListRows: View {
         }
         if #available(iOS 16.0, *) {
             ForEach(cs, id: \.viewId) { chat in
+                let open = highlightOpenChat && chatModel.chatId == chat.chatInfo.id
                 ChatListNavLink(chat: chat, parentSheet: $parentSheet)
                     .scaleEffect(x: 1, y: oneHandUI ? -1 : 1, anchor: .center)
                     .padding(.trailing, -16)
                     .disabled(chatModel.chatRunning != true || chatModel.deletedChats.contains(chat.chatInfo.id))
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(
+                        open
+                        ? AnyView(RoundedRectangle(cornerRadius: 14).fill(InqalaabGreen.opacity(0.2)).padding(.horizontal, 8).padding(.vertical, 2))
+                        : AnyView(Color.clear)
+                    )
+                    .accessibilityAddTraits(open ? .isSelected : [])
             }
             .offset(x: -8)
         } else {
@@ -1207,6 +1402,47 @@ struct ChatListView_Previews: PreviewProvider {
                 .environmentObject(chatModel)
             ChatListView(activeUserPickerSheet: $userPickerSheet)
                 .environmentObject(ChatModel())
+        }
+    }
+}
+
+/// The chat wallpaper behind an empty chat pane, toned like the open chat's.
+private struct SplitChatBackdrop: View {
+    @EnvironmentObject var theme: AppTheme
+
+    var body: some View {
+        let wallpaperType = theme.wallpaper.type
+        let background = theme.wallpaper.background ?? wallpaperType.defaultBackgroundColor(theme.base, theme.colors.background)
+        let tint = theme.wallpaper.tint ?? wallpaperType.defaultTintColor(theme.base)
+        ZStack {
+            if let image = wallpaperType.image {
+                Color.clear.modifier(ChatViewBackground(image: image, imageType: wallpaperType, background: background, tint: tint))
+                    .blur(radius: splitWallpaperBlur(wallpaperType), opaque: true)
+            } else {
+                theme.colors.background
+            }
+            SplitChatScrim()
+        }
+    }
+}
+
+/// Beside the list, a full-screen wallpaper picture (such as the padlock) is blurred into a soft glow: drawn across a
+/// large pane it would sit huge behind the messages. Tiled patterns stay sharp.
+func splitWallpaperBlur(_ type: WallpaperType) -> CGFloat {
+    switch type {
+    case let .preset(filename, _): PresetWallpaper.from(filename)?.isFillMode == true ? 64 : 0
+    case let .image(_, _, scaleType): scaleType == .repeat ? 0 : 64
+    default: 0
+    }
+}
+
+/// Beside the list, the wallpaper is toned down a little, so messages stand out on a large screen.
+struct SplitChatScrim: View {
+    @EnvironmentObject var theme: AppTheme
+
+    var body: some View {
+        if !theme.colors.isLight {
+            Color.black.opacity(0.22).allowsHitTesting(false)
         }
     }
 }

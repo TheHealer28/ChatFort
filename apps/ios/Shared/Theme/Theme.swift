@@ -53,6 +53,30 @@ class AppTheme: ObservableObject, Equatable {
     }
 }
 
+/// On a big screen (iPad, unfolded iPhone Duo) a page sits at a readable width on ChatFort's dark green, like the
+/// chats, instead of stretching across the screen. Phones are unchanged.
+struct BigScreenPage: ViewModifier {
+    @EnvironmentObject var theme: AppTheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    func body(content: Content) -> some View {
+        if horizontalSizeClass == .regular && verticalSizeClass == .regular {
+            content
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+                .background {
+                    if !theme.colors.isLight {
+                        LinearGradient(colors: [splitListTopGreen, splitListBottomGreen], startPoint: .top, endPoint: .bottom)
+                            .ignoresSafeArea()
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
 struct ThemedBackground: ViewModifier {
     @EnvironmentObject var theme: AppTheme
     var grouped: Bool = false

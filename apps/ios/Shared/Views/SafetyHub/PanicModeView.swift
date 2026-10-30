@@ -199,7 +199,7 @@ struct PanicModeView: View {
             Image(systemName: icon)
                 .foregroundColor(.red.opacity(0.7))
                 .frame(width: 24)
-            Text(text)
+            Text(LocalizedStringKey(text))
                 .font(.callout)
         }
     }

@@ -302,6 +302,7 @@ class NotificationService: UNNotificationServiceExtension {
         setServiceBestAttemptNtf(receivedNtf)
         self.contentHandler = contentHandler
         registerGroupDefaults()
+        deleteDonatedCallInteractionsOnce()
         let appState = appStateGroupDefault.get()
         logger.debug("NotificationService: app is \(appState.rawValue)")
         switch appState {
@@ -677,10 +678,10 @@ class NotificationService: UNNotificationServiceExtension {
                         "callTs": callInv.callTs.timeIntervalSince1970
                     ]) { error in
                         logger.debug("reportNewIncomingVoIPPushPayload result: \(error)")
-                        handler(error == nil ? UNMutableNotificationContent() : createCallCommunicationNtf(callInv, self.badgeCount))
+                        handler(error == nil ? UNMutableNotificationContent() : createCallInvitationNtf(callInv, self.badgeCount))
                     }
                 } else {
-                    handler(createCallCommunicationNtf(callInv, badgeCount))
+                    handler(createCallInvitationNtf(callInv, badgeCount))
                 }
             } else if notificationEntities.isEmpty {
                 handler(serviceNtf)
@@ -997,7 +998,8 @@ private let isInChina: Bool = {
 @inline(__always)
 private func useCallKit() -> Bool {
     let ckEnabled = callKitEnabledGroupDefault.get()
-    let result = !isInChina && ckEnabled
+    // Not on a Mac: CallKit doesn't run calls for iPhone/iPad apps there.
+    let result = !isInChina && !ProcessInfo.processInfo.isiOSAppOnMac && ckEnabled
     logger.debug("Inqalaab NSE: useCallKit=\(result) (isInChina=\(isInChina), callKitEnabled=\(ckEnabled))")
     return result
 }
@@ -1035,9 +1037,21 @@ func receivedMsgNtf(_ res: NSEChatEvent) async -> (String, NSENotificationData)?
             if cItem.content.msgContent?.isChatfortMeshLink == true {
                 return (chatIdOrMemberId, .noNtf)
             }
-            if let gc = GroupCallControl.parse(cItem.content.text) {
-                if gc.kind == .start, cItem.meta.itemTs.timeIntervalSinceNow > -120 {
-                    savePendingGroupCallStart(gc, at: cItem.meta.itemTs)
+            if cItem.isGroupCallHidden, GroupCallSignal.parse(cItem.content.text) != nil {
+                return (chatIdOrMemberId, .noNtf)
+            }
+            if cItem.isGroupCallHidden, let gc = GroupCallControl.parse(cItem.content.text) {
+                // Ring only for a start sent by the member it names.
+                let fromSender: Bool = if case let .groupRcv(groupMember) = cItem.chatDir { groupMember.memberId == gc.fromMemberId } else { false }
+                // Someone rung again during a call: only they ring.
+                let forThisPhone = gc.ringMemberIds.map { ids in
+                    cInfo.groupInfo.map { ids.contains($0.membership.memberId) } ?? false
+                } ?? true
+                if gc.kind == .start, fromSender, forThisPhone, cItem.meta.itemTs.timeIntervalSinceNow > -120 {
+                    // Stored with this device's own groupId (the sender's is its local id).
+                    var local = gc
+                    local.groupId = cInfo.apiId
+                    savePendingGroupCallStart(local, at: cItem.meta.itemTs)
                     let callerName = if case let .groupRcv(groupMember) = cItem.chatDir {
                         groupMember.displayName
                     } else {

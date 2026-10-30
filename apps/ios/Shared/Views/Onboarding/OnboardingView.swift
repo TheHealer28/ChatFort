@@ -39,6 +39,42 @@ struct OnboardingView: View {
             case .onboardingComplete: EmptyView()
             }
         }
+        .modifier(OnboardingScale())
+    }
+}
+
+/// On a big screen (iPad, an unfolded iPhone Duo) onboarding is drawn larger, so it doesn't sit small in the
+/// middle of the screen. Phones, iPhone landscape and narrow iPad windows keep the normal size.
+struct OnboardingScale: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.verticalSizeClass) private var vSizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        GeometryReader { g in
+            let s: CGFloat = hSizeClass == .regular && vSizeClass == .regular
+                ? min(max(min(g.size.width, g.size.height) / 640, 1), 1.3)
+                : 1
+            // Text styles grow by Dynamic Type steps (about 12% each), fixed sizes by `s`.
+            let steps = Int(((s - 1) / 0.115).rounded())
+            let sizes = DynamicTypeSize.allCases
+            let i = min((sizes.firstIndex(of: typeSize) ?? 0) + steps, sizes.count - 1)
+            content
+                .environment(\.onboardingScale, s)
+                .dynamicTypeSize(sizes[i])
+        }
+    }
+}
+
+private struct OnboardingScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1
+}
+
+extension EnvironmentValues {
+    /// How much larger onboarding is drawn on this screen: 1 on phones and outside onboarding.
+    var onboardingScale: CGFloat {
+        get { self[OnboardingScaleKey.self] }
+        set { self[OnboardingScaleKey.self] = newValue }
     }
 }
 

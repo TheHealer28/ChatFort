@@ -14,12 +14,14 @@ let conditionsURL = URL(string: "https://github.com/TheHealer28/Inqalaab/blob/st
 struct OnboardingButtonStyle: ButtonStyle {
     @EnvironmentObject var theme: AppTheme
     var isDisabled: Bool = false
+    @Environment(\.onboardingScale) private var s
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
-            .padding()
-            .frame(maxWidth: .infinity)
+            .font(.system(size: 17 * s, weight: .semibold))
+            .padding(.all, s > 1 ? 16 * s : nil)
+            // Full width on phones; not stretched across an iPad.
+            .frame(maxWidth: 500 * s)
             .background(
                 isDisabled
                 ? (
@@ -38,8 +40,10 @@ struct OnboardingButtonStyle: ButtonStyle {
                 )
                 : .white
             )
-            .cornerRadius(16)
+            .cornerRadius(16 * s)
             .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
+            // Centred when the 500 cap leaves space beside it.
+            .frame(maxWidth: .infinity)
     }
 }
 

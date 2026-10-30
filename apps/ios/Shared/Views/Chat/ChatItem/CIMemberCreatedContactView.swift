@@ -21,7 +21,7 @@ struct CIMemberCreatedContactView: View {
                 if let contactId = groupMember.memberContactId {
                     memberCreatedContactView(openText: "Open")
                         .simultaneousGesture(TapGesture().onEnded {
-                            ItemsModel.shared.loadOpenChat("@\(contactId)") {
+                            ItemsModel.shared.loadOpenChat("@\(contactId)", inPlace: true) {
                                 dismissAllSheets(animated: true)
                             }
                         })

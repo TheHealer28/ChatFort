@@ -19,6 +19,7 @@ struct ActiveCallView: View {
     @State private var client: WebRTCClient? = nil
     @State private var localRendererAspectRatio: CGFloat? = nil
     @State var remoteContentMode: UIView.ContentMode = .scaleAspectFill
+    @State private var remoteVideoSize: CGSize? = nil
     @Binding var canConnectCall: Bool
     @State var prevColorScheme: ColorScheme = .dark
     @State var pipShown = false
@@ -45,9 +46,14 @@ struct ActiveCallView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(Color.primary.opacity(0.000001))
 
-                            CallViewRemote(client: client, call: call, activeCallViewIsCollapsed: $m.activeCallViewIsCollapsed, contentMode: $remoteContentMode, pipShown: $pipShown)
+                            CallViewRemote(client: client, call: call, activeCallViewIsCollapsed: $m.activeCallViewIsCollapsed, contentMode: $remoteContentMode, remoteVideoSize: $remoteVideoSize, pipShown: $pipShown)
                                 .onTapGesture {
                                     remoteContentMode = remoteContentMode == .scaleAspectFill ? .scaleAspectFit : .scaleAspectFill
+                                }
+                                .onChange(of: remoteIsSideways(on: g.size)) { sideways in
+                                    // A picture held the other way round to this screen (a sideways iPad on an
+                                    // upright phone) is shown whole: filling would cut it to its middle third.
+                                    remoteContentMode = sideways ? .scaleAspectFit : .scaleAspectFill
                                 }
 
                             Group {
@@ -134,6 +140,12 @@ struct ActiveCallView: View {
         .background(m.activeCallViewIsCollapsed ? .clear : .black)
         // Quite a big delay when opening/closing the view when a scheme changes (globally) this way. It's not needed when CallKit is used since status bar is green with white text on it
         .preferredColorScheme(m.activeCallViewIsCollapsed || CallController.useCallKit() ? prevColorScheme : .dark)
+    }
+
+    /// The other person's camera picture is landscape and this screen portrait, or the other way round.
+    private func remoteIsSideways(on screen: CGSize) -> Bool {
+        guard let video = remoteVideoSize, video.width > 0, video.height > 0 else { return false }
+        return (video.width > video.height) != (screen.width > screen.height)
     }
 
     private func createWebRTCClient() {

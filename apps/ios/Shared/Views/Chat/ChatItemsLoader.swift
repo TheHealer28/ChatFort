@@ -29,6 +29,8 @@ func apiLoadMessages(
     }
 
     let chatModel = ChatModel.shared
+    // ChatFort: hidden group-call messages saved while the app wasn't running: delete them (they render empty).
+    GroupCallHiddenItems.delete(chat.chatItems, in: chat.chatInfo)
 
     // For .initial allow the chatItems to be empty as well as chatModel.chatId to not match this chat because these values become set after .initial finishes
     let paginationIsInitial = switch pagination { case .initial: true; default: false }

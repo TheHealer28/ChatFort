@@ -358,7 +358,7 @@ struct GroupMemberInfoView: View {
 
     func knownDirectChatButton(_ chat: Chat, width: CGFloat) -> some View {
         InfoViewButton(image: "message.fill", title: "message", width: width) {
-            ItemsModel.shared.loadOpenChat(chat.id) {
+            ItemsModel.shared.loadOpenChat(chat.id, inPlace: true) {
                 dismissAllSheets(animated: true)
             }
         }
@@ -367,7 +367,7 @@ struct GroupMemberInfoView: View {
     func newDirectChatButton(_ contactId: Int64, width: CGFloat) -> some View {
         InfoViewButton(image: "message.fill", title: "message", width: width) {
             Task {
-                ItemsModel.shared.loadOpenChat("@\(contactId)") {
+                ItemsModel.shared.loadOpenChat("@\(contactId)", inPlace: true) {
                     dismissAllSheets(animated: true)
                 }
             }
@@ -393,7 +393,7 @@ struct GroupMemberInfoView: View {
                         await MainActor.run {
                             progressIndicator = false
                             chatModel.addChat(Chat(chatInfo: .direct(contact: memberContact)))
-                            ItemsModel.shared.loadOpenChat(memberContact.id) {
+                            ItemsModel.shared.loadOpenChat(memberContact.id, inPlace: true) {
                                 dismissAllSheets(animated: true)
                             }
                             NetworkModel.shared.setContactNetworkStatus(memberContact, .connected)

@@ -358,7 +358,7 @@ struct ChatItemInfoView: View {
             Button {
                 Task {
                     await MainActor.run {
-                        ItemsModel.shared.loadOpenChat(forwardedFromItem.chatInfo.id) {
+                        ItemsModel.shared.loadOpenChat(forwardedFromItem.chatInfo.id, inPlace: true) {
                             dismiss()
                         }
                     }

@@ -17,15 +17,19 @@
 //      when it is a mutual member-contact; pairs without one are surfaced as
 //      "not reachable" rather than silently creating persistent contacts.
 //
-//  Backend: NO change, NO Nix rebuild. The engine stores calls per-contact
-//  (`currentCalls :: TMap ContactId Call`, Controller.hs:239), so N independent
-//  legs already coexist. Signaling reuses the existing per-contact APIs verbatim.
+//  Topology (October 2026): a real mesh. Every pair of participants who have
+//  joined has its own WebRTC leg; WebRTC mixes the incoming audio at playout.
+//  - Host ↔ participant legs use the 1:1 call API over their direct contact.
+//  - Participant ↔ participant legs don't need a contact: their offer, answer
+//    and ICE travel as hidden GroupCallSignal messages to the host, who passes
+//    them on over its own contacts (no backend change).
+//  The earlier star (the host forwarding received audio into other legs) is
+//  gone: libwebrtc on iOS can't re-send a received track cleanly, which gave
+//  slowed-down audio and silent third participants.
 //
-//  THIS FILE IS PHASE 1a/1b SCAFFOLD: the additive state model + group-scoped
-//  roster construction only. It does NOT touch the live 1:1 path
-//  (ChatModel.activeCall, ActiveCallView, CallController, CallManager) and is not
-//  wired into any running UI. WebRTCClient/signaling wiring lands in Phase 1c
-//  behind a feature gate.
+//  Backend: NO change. The engine stores calls per-contact
+//  (`currentCalls :: TMap ContactId Call`, Controller.hs:239), so N independent
+//  contact legs already coexist; relayed legs have no backend call state.
 //
 
 import Foundation
@@ -51,7 +55,7 @@ enum GroupCallLegState: Equatable {
 
     var text: LocalizedStringKey {
         switch self {
-        case .invited: return "invited…"
+        case .invited: return "ringing…"
         case .connecting: return "connecting…"
         case .connected: return "connected"
         case .reconnecting: return "reconnecting…"
@@ -73,11 +77,13 @@ class GroupCallParticipant: ObservableObject, Identifiable {
     let groupMemberId: Int64
     var id: String { memberId }
 
-    /// Direct-contact view of this member, when a member-contact exists. The
-    /// existing 1:1 call API requires a Contact, so a participant is callable
-    /// only when this is non-nil. nil → mutually-unconnected in the group.
+    /// Direct-contact view of this member, when a member-contact exists. Host ↔
+    /// participant legs need it (1:1 call API); participant ↔ participant legs
+    /// are relayed by the host and don't.
     let contact: Contact?
     let displayName: String
+    /// Profile picture (base64), as the group sees it.
+    let image: String?
 
     /// The underlying 1:1 call leg to this participant. Assigned when the leg's
     /// WebRTC session is created in Phase 1c; nil while only invited.
@@ -85,23 +91,29 @@ class GroupCallParticipant: ObservableObject, Identifiable {
     @Published var state: GroupCallLegState
     @Published var connectionInfo: ConnectionInfo?
     @Published var peerMediaSources: CallMediaSources = CallMediaSources()
+    /// Talking now (from this leg's received audio level), for the call screen's ring.
+    @Published var speaking = false
+    /// In the call: the host, or a member whose `.join` (or the host's roster) we've seen.
+    var joined = false
 
     init(
         memberId: String,
         groupMemberId: Int64,
         contact: Contact?,
         displayName: String,
+        image: String? = nil,
         state: GroupCallLegState? = nil
     ) {
         self.memberId = memberId
         self.groupMemberId = groupMemberId
         self.contact = contact
         self.displayName = displayName
+        self.image = image
         // Unreachable members can't mesh; everyone else starts as invited.
         self.state = state ?? (contact == nil ? .unreachable : .invited)
     }
 
-    /// Reachable for a mesh leg: must be a mutual member-contact.
+    /// The host can dial this member (it has a direct contact).
     var isCallable: Bool { contact != nil }
     var hasVideo: Bool { peerMediaSources.hasVideo }
 }
@@ -118,14 +130,19 @@ class GroupCall: ObservableObject {
     let groupName: String
     /// This device's own memberId in the group.
     let localMemberId: String
-    /// The host's memberId (the call initiator). Topology is a STAR: every
-    /// participant has exactly one leg, to the host; the host forwards audio so
-    /// everyone hears everyone. For the host, hostMemberId == localMemberId.
+    /// The host's memberId (the call initiator). The host dials each participant
+    /// and passes on signaling between participants; it carries no one's audio.
+    /// For the host, hostMemberId == localMemberId.
     let hostMemberId: String
     let localInitiated: Bool
     let initialMedia: CallMediaType
+    /// This user's name and picture as the group sees them (an incognito profile in an incognito group).
+    let localName: String
+    let localImage: String?
 
     @Published var participants: [GroupCallParticipant]
+    /// This user is talking now (from the microphone level), for the call screen's ring.
+    @Published var localSpeaking = false
     @Published var localMediaSources: CallMediaSources
     @Published var speakerEnabled = false
     @Published var startedAt: Date? = nil
@@ -138,6 +155,8 @@ class GroupCall: ObservableObject {
         hostMemberId: String,
         localInitiated: Bool,
         initialMedia: CallMediaType,
+        localName: String = "",
+        localImage: String? = nil,
         participants: [GroupCallParticipant] = []
     ) {
         self.groupCallUUID = groupCallUUID
@@ -147,12 +166,16 @@ class GroupCall: ObservableObject {
         self.hostMemberId = hostMemberId
         self.localInitiated = localInitiated
         self.initialMedia = initialMedia
+        self.localName = localName
+        self.localImage = localImage
         self.participants = participants
         self.localMediaSources = CallMediaSources(
             mic: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
             camera: initialMedia == .video && AVCaptureDevice.authorizationStatus(for: .video) == .authorized
         )
     }
+
+    var isHost: Bool { localMemberId == hostMemberId }
 
     // MARK: - Roster
 
@@ -231,6 +254,40 @@ class GroupCall: ObservableObject {
     }
 }
 
+/// Whether someone is talking, from audio levels sampled every few hundred milliseconds. It turns on at a clear
+/// level and stays on through short pauses between words, so the call screen's ring doesn't flicker.
+struct SpeakingDetector {
+    static let onLevel = 0.035
+    static let offLevel = 0.02
+    static let hold: TimeInterval = 0.7
+
+    private(set) var speaking = false
+    private var lastLoud: TimeInterval = -.infinity
+
+    /// `level`: 0...1, linear like WebRTC's audioLevel. `time`: seconds, increasing.
+    mutating func update(level: Double, at time: TimeInterval) -> Bool {
+        if level >= (speaking ? Self.offLevel : Self.onLevel) {
+            lastLoud = time
+            speaking = true
+        } else if speaking && time - lastLoud >= Self.hold {
+            speaking = false
+        }
+        return speaking
+    }
+}
+
+/// The average audio level since the previous sample, from WebRTC's running totals (`totalAudioEnergy` is the sum
+/// of level² × seconds). Averaging over the whole interval catches words that fall between samples.
+struct AudioEnergyMeter {
+    private var last: (energy: Double, duration: Double)?
+
+    mutating func level(energy: Double, duration: Double) -> Double? {
+        defer { last = (energy, duration) }
+        guard let last, duration > last.duration, energy >= last.energy else { return nil }
+        return min(1, ((energy - last.energy) / (duration - last.duration)).squareRoot())
+    }
+}
+
 extension GroupCall {
     /// Build a group call from resolved (member, contact?) pairs. Contact
     /// resolution (memberContactId → Contact) is done by the caller (e.g. via
@@ -241,11 +298,12 @@ extension GroupCall {
         groupCallUUID: String,
         groupId: Int64,
         groupName: String,
-        localMemberId: String,
+        localMember: GroupMember,
         hostMemberId: String,
         localInitiated: Bool,
         media: CallMediaType,
-        members: [(member: GroupMember, contact: Contact?)]
+        members: [(member: GroupMember, contact: Contact?)],
+        reachableWithoutContact: Bool = false
     ) -> GroupCall {
         let capped = members.prefix(GROUP_CALL_MAX_PARTICIPANTS - 1)
         let parts = capped.map { entry in
@@ -253,17 +311,23 @@ extension GroupCall {
                 memberId: entry.member.memberId,
                 groupMemberId: entry.member.groupMemberId,
                 contact: entry.contact,
-                displayName: entry.member.displayName
+                displayName: entry.member.displayName,
+                image: entry.member.image,
+                // Participants reach each other through the host, so a missing contact
+                // only makes a member unreachable for the host.
+                state: entry.contact == nil && !reachableWithoutContact ? .unreachable : .invited
             )
         }
         return GroupCall(
             groupCallUUID: groupCallUUID,
             groupId: groupId,
             groupName: groupName,
-            localMemberId: localMemberId,
+            localMemberId: localMember.memberId,
             hostMemberId: hostMemberId,
             localInitiated: localInitiated,
             initialMedia: media,
+            localName: localMember.displayName,
+            localImage: localMember.image,
             participants: Array(parts)
         )
     }
@@ -315,5 +379,55 @@ enum GroupCallSignaling {
             catch { logger.error("group-call control snd item delete error: \(responseError(error))") }
         }
         return sent != nil
+    }
+
+    /// Send a relayed signal over one direct contact chat (participant → host, or
+    /// host → participant), then delete our own copy so it never shows.
+    @discardableResult
+    static func send(_ signal: GroupCallSignal, to contact: Contact) async -> Bool {
+        let sent = await apiSendMessages(
+            type: .direct,
+            id: contact.apiId,
+            scope: nil,
+            composedMessages: [ComposedMessage(msgContent: .text(signal.encodedText()))]
+        )
+        if let items = sent, !items.isEmpty {
+            let ids = items.map { $0.id }
+            do { _ = try await apiDeleteChatItems(type: .direct, id: contact.apiId, scope: nil, itemIds: ids, mode: .cidmInternal) }
+            catch { logger.error("group-call signal snd item delete error: \(responseError(error))") }
+        }
+        return sent != nil
+    }
+
+    /// A media key for a relayed leg, in the backend's call-key format: base64url
+    /// (with padding) of 32 random bytes.
+    static func makeMediaKey() -> String? {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return nil }
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+    }
+}
+
+/// Hidden group-call messages are deleted as they arrive while the app is running. Ones saved while it wasn't
+/// (the NSE only silences them) are deleted here when a chat or the chat list loads.
+enum GroupCallHiddenItems {
+    static func delete(_ items: [ChatItem], in chatInfo: ChatInfo) {
+        let ids = items.filter { $0.isGroupCallHidden }.map { $0.id }
+        guard !ids.isEmpty else { return }
+        let type = chatInfo.chatType
+        let id = chatInfo.apiId
+        Task {
+            do { _ = try await apiDeleteChatItems(type: type, id: id, scope: nil, itemIds: ids, mode: .cidmInternal) }
+            catch { logger.error("group-call hidden item delete error: \(responseError(error))") }
+        }
+    }
+
+    /// The chat list has each chat's last item: delete those that are hidden group-call messages.
+    static func deleteLast(in chats: [ChatData]) {
+        for chat in chats where chat.chatItems.last?.isGroupCallHidden == true {
+            delete(chat.chatItems, in: chat.chatInfo)
+        }
     }
 }

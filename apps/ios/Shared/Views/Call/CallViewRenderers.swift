@@ -19,6 +19,7 @@ struct CallViewRemote: UIViewRepresentable {
     @State var enablePip: (Bool) -> Void = {_ in }
     @Binding var activeCallViewIsCollapsed: Bool
     @Binding var contentMode: UIView.ContentMode
+    @Binding var remoteVideoSize: CGSize?
     @Binding var pipShown: Bool
 
     func makeUIView(context: Context) -> UIView {
@@ -35,6 +36,9 @@ struct CallViewRemote: UIViewRepresentable {
 
         context.coordinator.cameraRenderer = remoteCameraRenderer
         context.coordinator.screenRenderer = remoteScreenRenderer
+        // The camera picture's size, turned the way it is shown; ActiveCallView picks fill or fit from it
+        remoteCameraRenderer.delegate = context.coordinator
+        context.coordinator.onCameraVideoSize = { size in remoteVideoSize = size }
         client.addRemoteCameraRenderer(remoteCameraRenderer)
         client.addRemoteScreenRenderer(remoteScreenRenderer)
         if screenVideo {
@@ -164,7 +168,7 @@ struct CallViewRemote: UIViewRepresentable {
     }
     
     // MARK: - Coordinator
-    class Coordinator: NSObject, AVPictureInPictureControllerDelegate {
+    class Coordinator: NSObject, AVPictureInPictureControllerDelegate, RTCVideoViewDelegate {
         var cameraRenderer: RTCMTLVideoView?
         var screenRenderer: RTCMTLVideoView?
         var pipCameraRenderer: SampleBufferRenderer?
@@ -174,6 +178,7 @@ struct CallViewRemote: UIViewRepresentable {
         var willShowHide: (Bool) -> Void = { _ in }
         var didShowHide: (Bool) -> Void = { _ in }
         var relayout: () -> Void = {}
+        var onCameraVideoSize: (CGSize) -> Void = { _ in }
         private var pipObserver: NSObjectProtocol?
 
         required init(_ client: WebRTCClient) {
@@ -196,6 +201,10 @@ struct CallViewRemote: UIViewRepresentable {
                     self.pipController = nil
                 }
             }
+        }
+
+        func videoView(_ videoView: RTCVideoRenderer, didChangeVideoSize size: CGSize) {
+            onCameraVideoSize(size)
         }
 
         func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {

@@ -15,34 +15,35 @@ struct InqalaabInfo: View {
     @State private var createProfileNavLinkActive = false
     @State private var missionNavLinkActive = false
     var onboarding: Bool
+    @Environment(\.onboardingScale) private var s
 
     var body: some View {
         GeometryReader { g in
             let v = ScrollView {
                 VStack(spacing: 0) {
-                    Spacer().frame(height: 60)
+                    Spacer().frame(height: 60 * s)
 
                     // Inqalaab Logo
                     Image(colorScheme == .light ? "logo" : "logo-light")
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: 120, height: 120)
-                        .clipShape(RoundedRectangle(cornerRadius: 24))
+                        .frame(width: 120 * s, height: 120 * s)
+                        .clipShape(RoundedRectangle(cornerRadius: 24 * s))
                         .shadow(color: InqalaabGreen.opacity(0.4), radius: 30, x: 0, y: 15)
 
-                    Spacer().frame(height: 24)
+                    Spacer().frame(height: 24 * s)
 
                     // App Name
                     Text("ChatFort")
-                        .font(.system(size: 42, weight: .bold, design: .rounded))
+                        .font(.system(size: 42 * s, weight: .bold, design: .rounded))
                         .foregroundColor(.white)
 
                     // Urdu subtitle
                     Text("چیٹ فورٹ")
-                        .font(.system(size: 28, weight: .medium, design: .serif))
+                        .font(.system(size: 28 * s, weight: .medium, design: .serif))
                         .foregroundColor(InqalaabGreen)
 
-                    Spacer().frame(height: 8)
+                    Spacer().frame(height: 8 * s)
 
                     Text("Secure Communication for All")
                         .font(.title3)
@@ -51,7 +52,7 @@ struct InqalaabInfo: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 30)
 
-                    Spacer().frame(height: 48)
+                    Spacer().frame(height: 48 * s)
 
                     // Feature highlights — different from SimpleX's
                     VStack(alignment: .leading, spacing: 20) {
@@ -76,7 +77,7 @@ struct InqalaabInfo: View {
                     }
                     .padding(.horizontal, 30)
 
-                    Spacer().frame(height: 48)
+                    Spacer().frame(height: 48 * s)
 
                     if onboarding {
                         VStack(spacing: 12) {
@@ -104,7 +105,7 @@ struct InqalaabInfo: View {
                                 m.migrationState = .pasteOrScanLink
                             } label: {
                                 Label("Migrate from another device", systemImage: "tray.and.arrow.down")
-                                    .font(.system(size: 15))
+                                    .font(.system(size: 15 * s))
                                     .foregroundColor(.white.opacity(0.7))
                                     .frame(minHeight: 36)
                             }
@@ -113,9 +114,11 @@ struct InqalaabInfo: View {
                         .padding(.horizontal, 25)
                     }
 
-                    Spacer().frame(height: 30)
+                    Spacer().frame(height: 30 * s)
                 }
-                .frame(minHeight: g.size.height)
+                // Readable line length on an iPad or an unfolded iPhone Duo.
+                .frame(maxWidth: 640 * s)
+                .frame(maxWidth: .infinity, minHeight: g.size.height)
             }
             .sheet(isPresented: Binding(
                 get: { m.migrationState != nil },
@@ -165,7 +168,7 @@ struct InqalaabInfo: View {
             Image(systemName: icon)
                 .font(.title2)
                 .foregroundColor(color)
-                .frame(width: 36, height: 36)
+                .frame(width: 36 * s, height: 36 * s)
                 .background(color.opacity(0.15))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 3) {

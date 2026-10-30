@@ -15,6 +15,7 @@ struct NearbyTabView: View {
     var body: some View {
         NavigationView {
             CrowdMeshView()
+                .modifier(BigScreenPage())
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
                         NavigationLink {

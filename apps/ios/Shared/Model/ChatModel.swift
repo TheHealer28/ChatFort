@@ -109,11 +109,31 @@ class ItemsModel: ObservableObject {
         im.loadOpenChat(chatId, willNavigate: willNavigate)
     }
 
-    func loadOpenChat(_ chatId: ChatId, willNavigate: @escaping () -> Void = {}) {
+    /// ChatFort: how long to wait after closing the open chat before loading another one, so the closing chat (still
+    /// animating away) never shows the other chat's messages.
+    static let closeBeforeOpenDelay: UInt64 = 400_000000
+
+    /// `inPlace`: switch the open chat to another one from inside it (forwarding, a member's contact, the original of a
+    /// forwarded message), keeping the compose box, as before. Any other open (chat list, notification, new chat)
+    /// first closes the open chat, like going back, so its unsent text is saved as its own draft and is never carried
+    /// into the other chat.
+    func loadOpenChat(_ chatId: ChatId, inPlace: Bool = false, willNavigate: @escaping () -> Void = {}) {
         navigationTimeoutTask?.cancel()
         loadChatTask?.cancel()
+        let mainItems = self === ItemsModel.shared
         navigationTimeoutTask = Task {
             do {
+                var closeDelay: UInt64 = 0
+                if !inPlace && mainItems {
+                    closeDelay = await MainActor.run { () -> UInt64 in
+                        guard let open = ChatModel.shared.chatId, open != chatId else { return 0 }
+                        ChatModel.shared.chatId = nil
+                        // Side by side the chat closes at once; on a phone it slides away first.
+                        return ChatModel.shared.splitLayoutActive ? 50_000000 : Self.closeBeforeOpenDelay
+                    }
+                }
+                if closeDelay > 0 { try await Task.sleep(nanoseconds: closeDelay) }
+                startLoadingChat(chatId)
                 try await Task.sleep(nanoseconds: 250_000000)
                 await MainActor.run {
                     ChatModel.shared.chatId = chatId
@@ -121,6 +141,10 @@ class ItemsModel: ObservableObject {
                 }
             } catch {}
         }
+    }
+
+    private func startLoadingChat(_ chatId: ChatId) {
+        loadChatTask?.cancel()
         loadChatTask = Task {
             await MainActor.run { self.isLoading = true }
 //            try? await Task.sleep(nanoseconds: 1000_000000)
@@ -412,6 +436,10 @@ final class ChatModel: ObservableObject {
     @Published var stopPreviousRecPlay: URL? = nil // coordinates currently playing source
     @Published var draft: ComposeState?
     @Published var draftChatId: String?
+    /// ChatFort: chat list and open chat side by side (iPad, unfolded iPhone Duo).
+    var splitLayoutActive = false
+    /// ChatFort: the open chat's typed text while the layout switches (fold/unfold, rotation, window resize).
+    var layoutComposeStash: (chatId: ChatId, state: ComposeState)? = nil
     @Published var networkInfo = UserNetworkInfo(networkType: .other, online: true)
     // usage conditions
     @Published var conditions: ServerOperatorConditions = .empty

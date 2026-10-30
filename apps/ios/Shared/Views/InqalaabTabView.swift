@@ -30,7 +30,9 @@ struct InqalaabTabView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             // Tab 0: Protection
+            // On a big screen each page, title included, sits at a readable width on ChatFort's green.
             SafetyHubView()
+                .modifier(BigScreenPage())
                 .tabItem {
                     Label("Protection", systemImage: "shield.checkered")
                 }
@@ -38,6 +40,7 @@ struct InqalaabTabView: View {
 
             // Tab 1: Nearby P2P (offline communication)
             NearbyTabView()
+                .modifier(BigScreenPage())
                 .tabItem {
                     Label("Nearby", systemImage: "antenna.radiowaves.left.and.right")
                 }
@@ -45,6 +48,7 @@ struct InqalaabTabView: View {
 
             // Tab 2: Alerts (emergency broadcasts & check-ins)
             AlertsView()
+                .modifier(BigScreenPage())
                 .tabItem {
                     Label("Alerts", systemImage: "light.beacon.max.fill")
                 }
@@ -61,6 +65,7 @@ struct InqalaabTabView: View {
             NavigationView {
                 SettingsView()
             }
+            .modifier(BigScreenPage())
             .tabItem {
                 Label("Settings", systemImage: "gearshape.fill")
             }
@@ -74,6 +79,7 @@ struct InqalaabTabView: View {
         // call screen is collapsed.
         .overlay(alignment: .bottom) {
             GroupCallPanel()
+                .frame(maxWidth: 480)
                 .padding(.bottom, 56)
         }
         .fullScreenCover(isPresented: groupCallCoverBinding) {

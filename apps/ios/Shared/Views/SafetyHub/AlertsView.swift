@@ -109,7 +109,7 @@ struct AlertsView: View {
                         Text("Set up emergency contacts in Safety Hub first")
                             .foregroundColor(.orange)
                     } else {
-                        Text("Sends to \(emergencyContactCount) trusted contact\(emergencyContactCount == 1 ? "" : "s")")
+                        Text(emergencyContactCount == 1 ? "Sends to 1 trusted contact" : "Sends to \(emergencyContactCount) trusted contacts")
                     }
                 }
 
@@ -182,6 +182,7 @@ struct AlertsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .modifier(BigScreenPage())
             .navigationTitle("Alerts")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { loadEmergencyContacts() }
@@ -191,7 +192,7 @@ struct AlertsView: View {
                     Task { await broadcastMessage(customMessage) }
                 }
             } message: {
-                Text("\"\(customMessage)\"\n\nThis will be sent to \(emergencyContactCount) emergency contact\(emergencyContactCount == 1 ? "" : "s").")
+                Text(emergencyContactCount == 1 ? "\"\(customMessage)\"\n\nThis will be sent to 1 emergency contact." : "\"\(customMessage)\"\n\nThis will be sent to \(emergencyContactCount) emergency contacts.")
             }
             .sheet(isPresented: $showCustomMessageSheet) {
                 customMessageSheet
@@ -206,11 +207,11 @@ struct AlertsView: View {
             Image(systemName: icon)
                 .font(.caption)
                 .foregroundColor(isActive ? InqalaabGreen : .orange)
-            Text(value)
+            Text(LocalizedStringKey(value))
                 .font(.caption2)
                 .fontWeight(.semibold)
                 .foregroundColor(isActive ? InqalaabGreen : .orange)
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.caption2)
                 .foregroundColor(.secondary)
         }
@@ -225,11 +226,11 @@ struct AlertsView: View {
                     .foregroundColor(color)
                     .frame(width: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    Text(LocalizedStringKey(title))
                         .font(.body)
                         .fontWeight(.medium)
                         .foregroundColor(.primary)
-                    Text(subtitle)
+                    Text(LocalizedStringKey(subtitle))
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -270,7 +271,7 @@ struct AlertsView: View {
                         showBroadcastConfirm = true
                     }
                 } label: {
-                    Text("Send to \(emergencyContactCount) Contacts")
+                    Text(emergencyContactCount == 1 ? "Send to 1 Contact" : "Send to \(emergencyContactCount) Contacts")
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                         .padding()

@@ -21,6 +21,7 @@ struct SafetyHubView: View {
     @State private var currentLAMode = privacyLocalAuthModeDefault.get()
     @State private var showPanicConfirm = false
     @AppStorage(INQALAAB_LOCKDOWN_ENABLED) private var lockdownEnabled = false
+    @AppStorage(INQALAAB_PANIC_ENABLED) private var panicEnabled = false
     @AppStorage(DEFAULT_CALL_FEATURE_HINT_SHOWN) private var callFeatureHintShown = false
     @State private var emergencyContactIds: Set<Int64> = []
     // Inqalaab: In-app language toggle
@@ -181,13 +182,13 @@ struct SafetyHubView: View {
                 Section {
                     readinessRow(
                         title: "Panic Mode",
-                        value: UserDefaults.standard.bool(forKey: INQALAAB_PANIC_ENABLED) ? "Configured" : "Not set up",
+                        value: panicEnabled ? "Configured" : "Not set up",
                         icon: "exclamationmark.triangle.fill",
-                        isReady: UserDefaults.standard.bool(forKey: INQALAAB_PANIC_ENABLED)
+                        isReady: panicEnabled
                     )
                     readinessRow(
                         title: "Trusted Contacts",
-                        value: "\(emergencyContactIds.count) selected",
+                        value: String.localizedStringWithFormat(NSLocalizedString("%lld selected", comment: "trusted contacts count"), emergencyContactIds.count),
                         icon: "person.crop.circle.badge.checkmark",
                         isReady: hasEmergencyContacts
                     )
@@ -199,9 +200,9 @@ struct SafetyHubView: View {
                     )
                     readinessRow(
                         title: "Emergency Wipe",
-                        value: UserDefaults.standard.bool(forKey: INQALAAB_PANIC_ENABLED) ? "Ready" : "Not configured",
+                        value: panicEnabled ? "Ready" : "Not configured",
                         icon: "trash.fill",
-                        isReady: UserDefaults.standard.bool(forKey: INQALAAB_PANIC_ENABLED)
+                        isReady: panicEnabled
                     )
                 } header: {
                     Label("Emergency Readiness", systemImage: "bolt.shield.fill")
@@ -444,6 +445,7 @@ struct SafetyHubView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .modifier(BigScreenPage())
             .navigationTitle("Safety Hub")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { loadEmergencyContacts() }
@@ -462,11 +464,12 @@ struct SafetyHubView: View {
             Image(systemName: icon)
                 .font(.caption)
                 .foregroundColor(isActive ? InqalaabGreen : .orange)
-            Text(value)
+            // Looked up as keys, so they show in Urdu; text without a translation shows as it is.
+            Text(LocalizedStringKey(value))
                 .font(.caption2)
                 .fontWeight(.semibold)
                 .foregroundColor(isActive ? InqalaabGreen : .orange)
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.caption2)
                 .foregroundColor(.secondary)
         }
@@ -478,10 +481,10 @@ struct SafetyHubView: View {
             Image(systemName: icon)
                 .foregroundColor(isReady ? InqalaabGreen : .gray)
                 .frame(width: 24)
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.callout)
             Spacer()
-            Text(value)
+            Text(LocalizedStringKey(value))
                 .font(.caption)
                 .foregroundColor(isReady ? InqalaabGreen : .secondary)
                 .padding(.horizontal, 8)
@@ -505,9 +508,9 @@ struct SecurityCheckRow: View {
                 .foregroundColor(isEnabled ? .green : .gray)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(LocalizedStringKey(title))
                     .font(.body)
-                Text(detail)
+                Text(LocalizedStringKey(detail))
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -533,10 +536,10 @@ struct SafetyResourceLink: View {
                         .foregroundColor(.green)
                         .frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
+                        Text(LocalizedStringKey(title))
                             .font(.body)
                             .foregroundColor(.primary)
-                        Text(detail)
+                        Text(LocalizedStringKey(detail))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }

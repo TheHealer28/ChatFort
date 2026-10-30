@@ -14,6 +14,11 @@
 //  - Mute + speaker controls, collapsible full call screen (GroupCallView).
 //  - Stale `.start` controls (delivered late, e.g. after offline) are ignored.
 //
+//  Mesh (October 2026): the host broadcasts `.start`; each member who accepts
+//  broadcasts `.join`. The host dials every joiner (1:1 call API) and sends it the
+//  list of members already in; for each pair of participants, the lower memberId
+//  offers a leg relayed through the host (GroupCallSignal). No audio forwarding.
+//
 //  Audio: WebRTC auto-mixes remote audio tracks. With CallKit, the session is
 //  CallKit-managed (legs keep useManualAudio=true from init; didActivate
 //  enables audio). Without CallKit the coordinator drives the session manually
@@ -44,6 +49,23 @@ enum GroupCallKitRegistry {
     static func contains(_ u: UUID) -> Bool { lock.lock(); defer { lock.unlock() }; return uuids.contains(u) }
 }
 
+/// A call this phone left while others carried on: the group's call button offers to rejoin it.
+struct RecentGroupCall {
+    /// The call's `.start` (with this device's groupId).
+    let control: GroupCallControl
+    let wasHost: Bool
+    /// Members still on the call, as far as we know (updated by `.join`/`.leave`).
+    var stillIn: Set<String>
+    let leftAt: Date
+
+    /// Rejoining needs at least two people still talking, and the host among them unless we are the host
+    /// (only the host can dial a participant and pass on signaling).
+    var canRejoin: Bool {
+        stillIn.count >= 2 && (wasHost || stillIn.contains(control.fromMemberId))
+            && Date().timeIntervalSince(leftAt) < GroupCallCoordinator.rejoinWindow
+    }
+}
+
 /// An incoming group call waiting for the user's Accept/Decline.
 struct PendingGroupCall {
     let control: GroupCallControl
@@ -52,6 +74,8 @@ struct PendingGroupCall {
     let callerName: String
     let callKitUUID: UUID?
     var heldInvitations: [Int64: RcvCallInvitation] = [:]
+    /// Members whose `.join` arrived while this call was ringing here.
+    var joinedMemberIds: Set<String> = []
 }
 
 @MainActor
@@ -85,9 +109,20 @@ final class GroupCallCoordinator: ObservableObject {
     @Published var callViewCollapsed = false
     @Published var micEnabled = true
     @Published var speakerEnabled = false
+    /// Someone who left or couldn't connect can be rung again from this phone: always on the host; on a
+    /// participant, while the host is in the call and its `.start` said it passes rings on.
+    @Published private(set) var ringingAllowed = false
 
-    /// Live WebRTC legs keyed by the leg contact's apiId.
-    private var legs: [Int64: GroupCallLeg] = [:]
+    /// Live WebRTC legs keyed by the remote participant's memberId.
+    private var legs: [String: GroupCallLeg] = [:]
+    /// Members who haven't joined by then are shown as not on the call (they missed or ignored the ring).
+    private var joinWindowTask: Task<Void, Never>? = nil
+    static let joinWindow: TimeInterval = 75
+    /// The `.start` of the call in progress (ours, or the one we joined).
+    private var activeStartControl: GroupCallControl?
+    /// Calls we left while others carried on, by (local) groupId.
+    @Published private(set) var recentCalls: [Int64: RecentGroupCall] = [:]
+    static let rejoinWindow: TimeInterval = 2 * 3600
     /// Invitations that arrived before the cold-start ring was set up
     /// (NSE handoff path) — moved into the pending call once it rings.
     private var earlyHeldInvitations: [Int64: RcvCallInvitation] = [:]
@@ -112,28 +147,37 @@ final class GroupCallCoordinator: ObservableObject {
 
     /// Fetch the group roster (directly — not via ChatModel, see currentMembers
     /// note), then build the call, broadcast the start signal, and establish legs.
-    func startGroupCall(groupInfo: GroupInfo, media: CallMediaType) {
+    /// `memberIds`: the people chosen to ring, in order. Nil: everyone (up to the limit).
+    func startGroupCall(groupInfo: GroupInfo, media: CallMediaType, memberIds: [String]? = nil) {
         guard Self.isEnabled, activeGroupCall == nil, pendingIncomingCall == nil else { return }
         Task {
             let members = await apiListMembers(groupInfo.groupId)
             await MainActor.run {
                 self.currentMembers = members
-                self.startGroupCallWithRoster(groupInfo: groupInfo, media: media)
+                self.startGroupCallWithRoster(groupInfo: groupInfo, media: media, memberIds: memberIds)
             }
         }
     }
 
-    private func startGroupCallWithRoster(groupInfo: GroupInfo, media: CallMediaType) {
+    private func startGroupCallWithRoster(groupInfo: GroupInfo, media: CallMediaType, memberIds: [String]?) {
         guard activeGroupCall == nil, pendingIncomingCall == nil else { return }
         let localMemberId = groupInfo.membership.memberId
         let instanceId = "\(groupInfo.groupId)-\(localMemberId)-\(Int(Date().timeIntervalSince1970))"
-        let resolved = resolveCurrentMembers(excluding: localMemberId)
+        var resolved = resolveCurrentMembers(excluding: localMemberId)
+        if let memberIds {
+            let byId = Dictionary(resolved.map { ($0.member.memberId, $0) }, uniquingKeysWith: { first, _ in first })
+            resolved = Array(memberIds.compactMap { byId[$0] }.prefix(GROUP_CALL_MAX_PARTICIPANTS - 1))
+            guard !resolved.isEmpty else {
+                logger.warning("GroupCallCoordinator: none of the chosen members can be called, not starting")
+                return
+            }
+        }
 
         let call = GroupCall.make(
             groupCallUUID: instanceId,
             groupId: groupInfo.groupId,
             groupName: groupInfo.displayName,
-            localMemberId: localMemberId,
+            localMember: groupInfo.membership,
             hostMemberId: localMemberId,
             localInitiated: true,
             media: media,
@@ -159,17 +203,97 @@ final class GroupCallCoordinator: ObservableObject {
             groupId: groupInfo.groupId,
             fromMemberId: localMemberId,
             media: media,
-            participantMemberIds: resolved.map { $0.member.memberId }
+            participantMemberIds: resolved.map { $0.member.memberId },
+            // Chosen people only: the others are not disturbed (older apps ring anyway).
+            ringMemberIds: memberIds == nil ? nil : resolved.map { $0.member.memberId },
+            relaysRings: true
         )
+        activeStartControl = control
+        recentCalls[groupInfo.groupId] = nil
+        refreshRingingAllowed()
         logger.debug("GroupCallCoordinator: starting group call (\(resolved.count) participants, \(resolved.filter { $0.contact != nil }.count) callable)")
-        Task {
-            await GroupCallSignaling.broadcast(control)
-            // Give the control message a head start over the per-leg invitations
-            // (they travel over different connections). Held-invitation handling
-            // on the callee side covers the remaining race.
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            await MainActor.run { self.establishLegs() }
+        // Members are dialled when they accept (their `.join`), so nobody is called
+        // who isn't taking part, and no invitation races the ring.
+        Task { await GroupCallSignaling.broadcast(control) }
+        startJoinWindow()
+    }
+
+    /// After the ring window, members who never joined stop counting as pending.
+    private func startJoinWindow() {
+        joinWindowTask?.cancel()
+        joinWindowTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.joinWindow * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, let call = self.activeGroupCall else { return }
+                for p in call.participants where !p.joined && p.state == .invited {
+                    call.updateLegState(memberId: p.memberId, .left)
+                }
+                // Expected a leg (the host's invitation, or a participant's offer) that never came.
+                for p in call.participants where p.state == .connecting && self.legs[p.memberId] == nil {
+                    call.updateLegState(memberId: p.memberId, .failed)
+                }
+                self.finishCallIfNoLegs()
+            }
         }
+    }
+
+    // MARK: - Rejoin a call we left
+
+    func canRejoin(groupId: Int64) -> Bool {
+        recentCalls[groupId]?.canRejoin == true
+    }
+
+    /// Back into a call we left while others carried on: as its host again, or as a participant.
+    func rejoinGroupCall(groupInfo: GroupInfo) {
+        guard Self.isEnabled, activeGroupCall == nil, pendingIncomingCall == nil,
+              let recent = recentCalls[groupInfo.groupId], recent.canRejoin else { return }
+        recentCalls[groupInfo.groupId] = nil
+        Task {
+            let members = await apiListMembers(groupInfo.groupId)
+            await MainActor.run {
+                self.currentMembers = members
+                if recent.wasHost {
+                    self.rejoinAsHost(recent, groupInfo: groupInfo)
+                } else {
+                    self.resetCallUIState()
+                    self.joinCall(recent.control, groupInfo: groupInfo, joinedMemberIds: recent.stillIn)
+                }
+            }
+        }
+    }
+
+    /// The host rejoins: same call, dials everyone still on it (they take the host's invitation again).
+    private func rejoinAsHost(_ recent: RecentGroupCall, groupInfo: GroupInfo) {
+        guard activeGroupCall == nil, pendingIncomingCall == nil else { return }
+        let localMemberId = groupInfo.membership.memberId
+        let others = Set((recent.control.participantMemberIds ?? []) + recent.stillIn).subtracting([localMemberId])
+        let ordered = recent.stillIn.subtracting([localMemberId]).sorted() + others.subtracting(recent.stillIn).sorted()
+        let resolved = ordered.compactMap { id -> (member: GroupMember, contact: Contact?)? in
+            guard let gm = member(forMemberId: id) else { return nil }
+            return (gm, contact(for: gm))
+        }
+        let call = GroupCall.make(
+            groupCallUUID: recent.control.instanceId,
+            groupId: groupInfo.groupId,
+            groupName: groupInfo.displayName,
+            localMember: groupInfo.membership,
+            hostMemberId: localMemberId,
+            localInitiated: true,
+            media: recent.control.media ?? .audio,
+            members: resolved
+        )
+        resetCallUIState()
+        activeGroupCall = call
+        activeStartControl = recent.control
+        refreshRingingAllowed()
+        configureAudioSessionForGroupCall()
+        // Tell the others we're back (they reset our row), then dial each of them again.
+        let join = GroupCallControl(kind: .join, instanceId: recent.control.instanceId, groupId: groupInfo.groupId, fromMemberId: localMemberId)
+        Task { await GroupCallSignaling.broadcast(join) }
+        for id in recent.stillIn.sorted() { markJoined(id, in: call) }
+        startJoinWindow()
+        logger.debug("GroupCallCoordinator: rejoined our call as host (\(recent.stillIn.count) still on it)")
     }
 
     // MARK: - Inbound control
@@ -178,12 +302,38 @@ final class GroupCallCoordinator: ObservableObject {
     /// `ts` is the message timestamp (stale starts are ignored).
     func handleControl(_ control: GroupCallControl, groupInfo: GroupInfo?, at ts: Date = Date()) {
         guard Self.isEnabled, let groupInfo else { return }
+        // The sender's groupId is its own local database id: use ours, or our `.join`/`.leave`
+        // broadcasts would go to the wrong group (or none).
+        var control = control
+        control.groupId = groupInfo.groupId
         let localMemberId = groupInfo.membership.memberId
         // Ignore our own broadcasts echoed back.
         guard control.fromMemberId != localMemberId else { return }
 
+        // A call we left: follow who is still on it, so the call button knows whether rejoining makes sense.
+        if var recent = recentCalls[control.groupId] {
+            if control.kind == .start && control.instanceId != recent.control.instanceId {
+                recentCalls[control.groupId] = nil
+            } else if control.instanceId == recent.control.instanceId {
+                if control.kind == .join { recent.stillIn.insert(control.fromMemberId) }
+                if control.kind == .leave { recent.stillIn.remove(control.fromMemberId) }
+                recentCalls[control.groupId] = recent.canRejoin ? recent : nil
+            }
+        }
+
         switch control.kind {
         case .start:
+            if let ringIds = control.ringMemberIds {
+                // Someone rung again during a call. In that call: show them as ringing (if the host sent it).
+                // Otherwise it rings here only if this phone is one of them.
+                if let call = activeGroupCall, call.groupCallUUID == control.instanceId {
+                    if control.fromMemberId == call.hostMemberId {
+                        markRinging(ringIds.filter { $0 != localMemberId }, in: call)
+                    }
+                    return
+                }
+                guard ringIds.contains(localMemberId) else { return }
+            }
             guard ts.timeIntervalSinceNow > -Self.startControlMaxAge else {
                 logger.debug("GroupCallCoordinator: ignoring stale group-call start")
                 return
@@ -199,26 +349,14 @@ final class GroupCallCoordinator: ObservableObject {
             }
 
         case .join:
-            guard let call = activeGroupCall, call.groupCallUUID == control.instanceId else { return }
-            if call.participant(memberId: control.fromMemberId) == nil,
-               let gm = member(forMemberId: control.fromMemberId) {
-                let joiner = GroupCallParticipant(
-                    memberId: gm.memberId,
-                    groupMemberId: gm.groupMemberId,
-                    contact: contact(for: gm),
-                    displayName: gm.displayName
-                )
-                // On a participant (non-host), other members have no direct leg —
-                // if my host leg is already up, the joiner is reachable via the
-                // host, so show them connected.
-                if !call.localInitiated,
-                   legs[call.participant(memberId: call.hostMemberId)?.contact?.apiId ?? -1]?.client != nil {
-                    joiner.state = .connected
-                }
-                call.addParticipant(joiner)
+            // Still ringing here: remember who's in, to connect to them on accept.
+            if var pending = pendingIncomingCall, pending.control.instanceId == control.instanceId {
+                pending.joinedMemberIds.insert(control.fromMemberId)
+                pendingIncomingCall = pending
+                return
             }
-            // Host: dial the new participant. (No-op for participants.)
-            establishLegs()
+            guard let call = activeGroupCall, call.groupCallUUID == control.instanceId else { return }
+            markJoined(control.fromMemberId, in: call)
 
         case .leave:
             // Caller hung up while we were still ringing → missed call.
@@ -230,12 +368,11 @@ final class GroupCallCoordinator: ObservableObject {
             }
             guard let call = activeGroupCall, call.groupCallUUID == control.instanceId else { return }
             call.markLeft(memberId: control.fromMemberId)
-            if let p = call.participant(memberId: control.fromMemberId),
-               let apiId = p.contact?.apiId,
-               let leg = legs.removeValue(forKey: apiId) {
+            if let leg = legs.removeValue(forKey: control.fromMemberId) {
                 leg.shutdown(notifyPeer: false)
             }
-            scheduleAudioForwardingUpdate()
+            refreshRingingAllowed()
+            // If the host left, legs between the others carry on; new legs can't be relayed any more.
             finishCallIfNoLegs()
         }
     }
@@ -304,8 +441,14 @@ final class GroupCallCoordinator: ObservableObject {
         // Absorb leg invitations that arrived before this ring was set up
         // (cold-start handoff path).
         if !earlyHeldInvitations.isEmpty {
-            for (apiId, inv) in earlyHeldInvitations where isMember(of: pending, contactApiId: apiId) {
-                pending.heldInvitations[apiId] = inv
+            // Only the host's invitation belongs to this call; anything else is declined.
+            let hostContactId = member(forMemberId: control.fromMemberId)?.memberContactId
+            for (apiId, inv) in earlyHeldInvitations {
+                if apiId == hostContactId {
+                    pending.heldInvitations[apiId] = inv
+                } else {
+                    Task { try? await apiRejectCall(inv.contact) }
+                }
             }
             earlyHeldInvitations.removeAll()
         }
@@ -327,13 +470,10 @@ final class GroupCallCoordinator: ObservableObject {
         pendingIncomingCall = nil
         resetCallUIState()
         groupCallKitUUID = pending.callKitUUID
-        joinCall(pending.control, groupInfo: pending.groupInfo)
-        // Absorb leg invitations that arrived while ringing.
-        for (apiId, inv) in pending.heldInvitations {
-            if let leg = legs[apiId], leg.client == nil {
-                leg.startIncoming(inv)
-                activeGroupCall?.updateLegState(memberId: leg.memberId, .connecting)
-            }
+        joinCall(pending.control, groupInfo: pending.groupInfo, joinedMemberIds: pending.joinedMemberIds)
+        // Leg invitations that arrived while ringing (from the host, or an older client).
+        for inv in pending.heldInvitations.values {
+            _ = claimInvitation(inv)
         }
         logger.debug("GroupCallCoordinator: accepted incoming group call")
     }
@@ -410,13 +550,14 @@ final class GroupCallCoordinator: ObservableObject {
     }
 
     /// Build the call state for an accepted `.start` and join it.
-    private func joinCall(_ control: GroupCallControl, groupInfo: GroupInfo) {
+    private func joinCall(_ control: GroupCallControl, groupInfo: GroupInfo, joinedMemberIds: Set<String> = []) {
         guard activeGroupCall == nil else { return }
         let localMemberId = groupInfo.membership.memberId
-        var ids = control.participantMemberIds ?? []
-        ids.append(control.fromMemberId) // the host is a participant too
-        let uniqueIds = Array(Set(ids.filter { $0 != localMemberId }))
-        let resolved = uniqueIds.compactMap { id -> (member: GroupMember, contact: Contact?)? in
+        // The host first, so it's never cut by the participant cap; the rest sorted, so every
+        // device keeps the same members when there are more than the cap.
+        let others = Set((control.participantMemberIds ?? []).filter { $0 != localMemberId && $0 != control.fromMemberId })
+        let orderedIds = [control.fromMemberId] + others.sorted()
+        let resolved = orderedIds.compactMap { id -> (member: GroupMember, contact: Contact?)? in
             guard let gm = member(forMemberId: id) else { return nil }
             return (gm, contact(for: gm))
         }
@@ -424,15 +565,23 @@ final class GroupCallCoordinator: ObservableObject {
             groupCallUUID: control.instanceId,
             groupId: control.groupId,
             groupName: groupInfo.displayName,
-            localMemberId: localMemberId,
+            localMember: groupInfo.membership,
             hostMemberId: control.fromMemberId,
             localInitiated: false,
             media: control.media ?? .audio,
-            members: resolved
+            members: resolved,
+            reachableWithoutContact: true
         )
         activeGroupCall = call
+        activeStartControl = control
+        recentCalls[groupInfo.groupId] = nil
+        // The host is in the call by definition; its leg arrives as its 1:1 invitation.
+        if let host = call.participant(memberId: control.fromMemberId) {
+            host.joined = true
+            call.updateLegState(memberId: host.memberId, .connecting)
+        }
         logger.debug("GroupCallCoordinator: joined group call (\(resolved.count) participants)")
-        // Tell others we're in (lets late legs establish).
+        // Tell others we're in: the host dials us; participants below us offer.
         let join = GroupCallControl(
             kind: .join,
             instanceId: control.instanceId,
@@ -440,33 +589,153 @@ final class GroupCallCoordinator: ObservableObject {
             fromMemberId: localMemberId
         )
         Task { await GroupCallSignaling.broadcast(join) }
-        establishLegs()
+        for id in joinedMemberIds.sorted() { markJoined(id, in: call) }
+        startJoinWindow()
     }
 
-    // MARK: - Leg establishment (STAR topology)
+    // MARK: - Mesh legs
 
-    /// ONLY THE HOST dials, and it dials EVERY callable participant. Participants
-    /// never establish legs to each other — they accept the host's invitation
-    /// (claimInvitation) and nothing else. This is the whole point of the star:
-    /// running a participant↔participant mesh AND host forwarding at once made
-    /// remote audio arrive twice (robotic), and the two mechanisms raced on
-    /// connect. With the star, each participant has exactly one leg (to the
-    /// host) and the host forwards everyone to everyone.
-    private func establishLegs() {
-        guard let call = activeGroupCall, call.localInitiated else { return }
-        for p in call.callableParticipants {
-            guard let contact = p.contact, legs[contact.apiId] == nil else { continue }
-            let leg = GroupCallLeg(
-                contact: contact,
-                memberId: p.memberId,
-                media: call.initialMedia,
-                outgoing: true,
-                coordinator: self
-            )
-            legs[contact.apiId] = leg
+    /// A member is in the call (their `.join`, or the host's roster): add them if needed and connect.
+    private func markJoined(_ memberId: String, in call: GroupCall) {
+        guard memberId != call.localMemberId else { return }
+        // Only people on the call's roster join; anyone the caller left out is ignored.
+        let onRoster = memberId == call.hostMemberId || activeStartControl?.participantMemberIds?.contains(memberId) == true
+        if call.participant(memberId: memberId) == nil, onRoster, let gm = member(forMemberId: memberId) {
+            let c = contact(for: gm)
+            call.addParticipant(GroupCallParticipant(
+                memberId: gm.memberId,
+                groupMemberId: gm.groupMemberId,
+                contact: c,
+                displayName: gm.displayName,
+                image: gm.image,
+                state: call.isHost && c == nil ? .unreachable : .invited
+            ))
+        }
+        guard let p = call.participant(memberId: memberId) else { return }
+        ringTimeouts.removeValue(forKey: memberId)?.cancel()
+        if p.state == .left || p.state == .failed {
+            // Back after leaving (rejoined): drop anything left of the old leg and set up a new one.
+            if let old = legs.removeValue(forKey: memberId) { old.shutdown(notifyPeer: false) }
+            p.state = .invited
+        }
+        p.joined = true
+        connect(to: p, in: call)
+    }
+
+    /// Open the leg to a member who has joined, when this side is the one that starts it:
+    /// - the host dials every participant (1:1 call API) and tells them who's already in;
+    /// - between two participants, the lower memberId offers, relayed through the host.
+    private func connect(to p: GroupCallParticipant, in call: GroupCall) {
+        guard p.joined, legs[p.memberId] == nil, p.state != .left else { return }
+        if call.isHost {
+            guard let contact = p.contact else {
+                call.updateLegState(memberId: p.memberId, .unreachable)
+                return
+            }
+            let leg = GroupCallLeg(memberId: p.memberId, transport: .contact(contact), media: call.initialMedia, coordinator: self)
+            legs[p.memberId] = leg
             leg.startOutgoing()
             call.updateLegState(memberId: p.memberId, .connecting)
+            // Who's already in, so the joiner can offer to those above it.
+            let inCall = call.participants
+                .filter { $0.joined && $0.memberId != p.memberId && $0.contact != nil && $0.state != .left }
+                .map { $0.memberId }
+            if !inCall.isEmpty {
+                let roster = GroupCallSignal(kind: .roster, instanceId: call.groupCallUUID, fromMemberId: call.localMemberId, toMemberId: p.memberId, memberIds: inCall)
+                Task { await GroupCallSignaling.send(roster, to: contact) }
+            }
+        } else if p.memberId == call.hostMemberId {
+            return // the host dials us
+        } else if call.localMemberId < p.memberId {
+            guard let hostContact = call.participant(memberId: call.hostMemberId)?.contact else { return }
+            let leg = GroupCallLeg(
+                memberId: p.memberId,
+                transport: .relayed(host: hostContact, instanceId: call.groupCallUUID, localMemberId: call.localMemberId),
+                media: call.initialMedia,
+                coordinator: self
+            )
+            legs[p.memberId] = leg
+            leg.startRelayedOffer()
+            call.updateLegState(memberId: p.memberId, .connecting)
+        } else if p.state == .invited {
+            call.updateLegState(memberId: p.memberId, .connecting) // they offer to us
         }
+    }
+
+    /// A hidden relayed signal arrived on a direct contact chat (routed from SimpleXAPI).
+    func handleSignal(_ signal: GroupCallSignal, from contact: Contact) {
+        guard Self.isEnabled, let call = activeGroupCall, signal.instanceId == call.groupCallUUID else { return }
+        if signal.kind == .ring {
+            // A participant asks the host to ring someone again: only from a member in the call, on their own chat.
+            guard call.isHost, signal.toMemberId == call.localMemberId,
+                  let src = call.participant(memberId: signal.fromMemberId), src.contact?.apiId == contact.apiId,
+                  src.joined, src.state.isLive
+            else { return }
+            ringAsHost(signal.memberIds ?? [], in: call)
+            return
+        }
+        if call.isHost {
+            // Pass it on, from a participant (checked against the chat it came on) to another one.
+            // Not gated on having seen the target's `.join` here: participants only signal members
+            // whose join they saw, and that join may simply reach the host a moment later.
+            guard signal.kind != .roster, signal.toMemberId != call.localMemberId,
+                  let src = call.participant(memberId: signal.fromMemberId), src.contact?.apiId == contact.apiId,
+                  src.joined, src.state != .left, src.state != .failed,
+                  let dst = call.participant(memberId: signal.toMemberId), dst.state != .left, let dstContact = dst.contact
+            else { return }
+            Task { await GroupCallSignaling.send(signal, to: dstContact) }
+            return
+        }
+        // Participants only take signals passed on by the host and addressed to them, and not from
+        // members who have left the call or whose leg failed.
+        guard call.participant(memberId: call.hostMemberId)?.contact?.apiId == contact.apiId,
+              signal.toMemberId == call.localMemberId, signal.fromMemberId != call.localMemberId,
+              signal.fromMemberId != call.hostMemberId || signal.kind == .roster
+        else { return }
+        // An offer from a member who left is them rejoining: the host only passes it on after their `.join`.
+        if signal.kind != .roster, signal.kind != .offer, let from = call.participant(memberId: signal.fromMemberId),
+           from.state == .left || from.state == .failed {
+            return
+        }
+        switch signal.kind {
+        case .ring:
+            return
+        case .roster:
+            for id in (signal.memberIds ?? []).sorted() { markJoined(id, in: call) }
+        case .offer:
+            guard signal.fromMemberId < call.localMemberId, let sdp = signal.sdp, let key = signal.aesKey else { return }
+            markJoined(signal.fromMemberId, in: call)
+            if let stale = legs[signal.fromMemberId], stale.client != nil, call.participant(memberId: signal.fromMemberId)?.state != .connecting {
+                legs.removeValue(forKey: signal.fromMemberId)
+                stale.shutdown(notifyPeer: false)
+            }
+            guard legs[signal.fromMemberId] == nil, call.participant(memberId: signal.fromMemberId) != nil,
+                  let hostContact = call.participant(memberId: call.hostMemberId)?.contact else { return }
+            let leg = GroupCallLeg(
+                memberId: signal.fromMemberId,
+                transport: .relayed(host: hostContact, instanceId: call.groupCallUUID, localMemberId: call.localMemberId),
+                media: call.initialMedia,
+                coordinator: self
+            )
+            legs[signal.fromMemberId] = leg
+            leg.acceptOffer(sdp: sdp, iceCandidates: signal.iceCandidates ?? "", key: key)
+            call.updateLegState(memberId: signal.fromMemberId, .connecting)
+        case .answer:
+            guard let sdp = signal.sdp else { return }
+            legs[signal.fromMemberId]?.acceptAnswer(sdp: sdp, iceCandidates: signal.iceCandidates ?? "")
+        case .ice:
+            guard let ice = signal.iceCandidates else { return }
+            legs[signal.fromMemberId]?.addIce(ice)
+        case .end:
+            guard let leg = legs.removeValue(forKey: signal.fromMemberId) else { return }
+            leg.shutdown(notifyPeer: false)
+            call.updateLegState(memberId: signal.fromMemberId, .left)
+            finishCallIfNoLegs()
+        }
+    }
+
+    private func contactLeg(_ apiId: Int64) -> GroupCallLeg? {
+        legs.values.first { $0.contactApiId == apiId }
     }
 
     // MARK: - Inbound 1:1 call events (claim hooks, called from SimpleXAPI)
@@ -490,7 +759,7 @@ final class GroupCallCoordinator: ObservableObject {
         // While ringing: hold leg invitations from expected members so they
         // never ring as 1:1 calls; absorbed on accept, rejected on decline.
         if var pending = pendingIncomingCall {
-            if isMember(of: pending, contactApiId: apiId) {
+            if member(forMemberId: pending.control.fromMemberId)?.memberContactId == apiId {
                 pending.heldInvitations[apiId] = invitation
                 pendingIncomingCall = pending
                 logger.debug("GroupCallCoordinator: held a leg invitation while ringing")
@@ -499,84 +768,45 @@ final class GroupCallCoordinator: ObservableObject {
             return false
         }
         guard let call = activeGroupCall else { return false }
-        guard let p = call.participants.first(where: { $0.contact?.apiId == apiId }) else { return false }
-        let leg: GroupCallLeg
-        if let existing = legs[apiId] {
-            guard existing.client == nil else { return true } // duplicate invitation; claim + ignore
-            leg = existing
-        } else {
-            leg = GroupCallLeg(contact: invitation.contact, memberId: p.memberId, media: call.initialMedia, outgoing: false, coordinator: self)
-            legs[apiId] = leg
-        }
+        // Only the host dials participants. Anything else (another member who is also a contact,
+        // or any invitation on the host) rings as a normal 1:1 call rather than joining silently.
+        guard !call.isHost,
+              let p = call.participant(memberId: call.hostMemberId), p.contact?.apiId == apiId
+        else { return false }
+        guard legs[p.memberId] == nil else { return true } // duplicate invitation; claim + ignore
+        let leg = GroupCallLeg(memberId: p.memberId, transport: .contact(invitation.contact), media: call.initialMedia, coordinator: self)
+        legs[p.memberId] = leg
+        p.joined = true
         leg.startIncoming(invitation)
         call.updateLegState(memberId: p.memberId, .connecting)
         return true
     }
 
-    private func isMember(of pending: PendingGroupCall, contactApiId: Int64) -> Bool {
-        var ids = pending.control.participantMemberIds ?? []
-        ids.append(pending.control.fromMemberId)
-        return ids.contains { id in
-            member(forMemberId: id)?.memberContactId == contactApiId
-        }
-    }
-
     func claimOffer(_ contact: Contact, offer: WebRTCSession, sharedKey: String?) -> Bool {
-        guard Self.isEnabled, activeGroupCall != nil, let leg = legs[contact.apiId] else { return false }
-        leg.handleRemoteOffer(offer, sharedKey: sharedKey)
+        guard Self.isEnabled, activeGroupCall != nil, let leg = contactLeg(contact.apiId) else { return false }
+        leg.acceptOffer(sdp: offer.rtcSession, iceCandidates: offer.rtcIceCandidates, key: sharedKey)
         return true
     }
 
     func claimAnswer(_ contact: Contact, answer: WebRTCSession) -> Bool {
-        guard Self.isEnabled, activeGroupCall != nil, let leg = legs[contact.apiId] else { return false }
-        leg.handleRemoteAnswer(answer)
+        guard Self.isEnabled, activeGroupCall != nil, let leg = contactLeg(contact.apiId) else { return false }
+        leg.acceptAnswer(sdp: answer.rtcSession, iceCandidates: answer.rtcIceCandidates)
         return true
     }
 
     func claimExtraInfo(_ contact: Contact, extraInfo: WebRTCExtraInfo) -> Bool {
-        guard Self.isEnabled, activeGroupCall != nil, let leg = legs[contact.apiId] else { return false }
-        leg.handleRemoteIce(extraInfo)
+        guard Self.isEnabled, activeGroupCall != nil, let leg = contactLeg(contact.apiId) else { return false }
+        leg.addIce(extraInfo.rtcIceCandidates)
         return true
     }
 
     func claimCallEnded(_ contact: Contact) -> Bool {
-        guard Self.isEnabled, activeGroupCall != nil, let leg = legs[contact.apiId] else { return false }
-        legs.removeValue(forKey: contact.apiId)
+        guard Self.isEnabled, let call = activeGroupCall, let leg = contactLeg(contact.apiId) else { return false }
+        legs.removeValue(forKey: leg.memberId)
         leg.shutdown(notifyPeer: false)
-        activeGroupCall?.markLeft(memberId: leg.memberId)
-        scheduleAudioForwardingUpdate()
+        call.markLeft(memberId: leg.memberId)
         finishCallIfNoLegs()
         return true
-    }
-
-    // MARK: - Host audio forwarding (everyone hears everyone)
-
-    /// The HOST receives each participant's audio on its own leg, and forwards
-    /// every participant's live track into every other leg's pre-negotiated
-    /// forward slots (see WebRTCClient.setForwardedAudioTracks). Mix-minus is
-    /// inherent: a participant's own track is never forwarded back to them.
-    /// Participants need nothing — incoming audio tracks auto-play and mix at
-    /// playout. Recomputed whenever a leg connects or goes away.
-    private func updateAudioForwarding() {
-        guard let call = activeGroupCall, call.localInitiated else { return }
-        let live = legs.values.filter { $0.client?.remoteAudioTrackForForwarding != nil }
-        for leg in legs.values {
-            guard let client = leg.client else { continue }
-            let others = live
-                .filter { $0 !== leg }
-                .compactMap { $0.client?.remoteAudioTrackForForwarding }
-            client.setForwardedAudioTracks(Array(others.prefix(GROUP_CALL_MAX_PARTICIPANTS - 2)))
-        }
-    }
-
-    /// Remote tracks can land moments after ICE reports connected — re-run the
-    /// forwarding table shortly after every change so late tracks get picked up.
-    private func scheduleAudioForwardingUpdate() {
-        updateAudioForwarding()
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            await MainActor.run { self?.updateAudioForwarding() }
-        }
     }
 
     // MARK: - Leg lifecycle feedback
@@ -587,6 +817,7 @@ final class GroupCallCoordinator: ObservableObject {
         if let p = call.participant(memberId: leg.memberId) {
             p.connectionInfo = info ?? p.connectionInfo
         }
+        refreshRingingAllowed()
         // Apply current mute state to legs that connect later.
         if !micEnabled {
             leg.client?.setAudioEnabled(false)
@@ -596,35 +827,26 @@ final class GroupCallCoordinator: ObservableObject {
             reportedConnectedToCallKit = true
             CallController.shared.reportGroupCallConnected(uuid: uuid)
         }
-        // Host: route this participant's audio to everyone else (and vice versa).
-        scheduleAudioForwardingUpdate()
-        // Participant: my one leg is to the host. Once it's up, the other members
-        // are reachable through the host's forwarding — show them as connected
-        // (they have no direct leg on my device in the star topology).
-        if !call.localInitiated, leg.memberId == call.hostMemberId {
-            for p in call.participants where p.memberId != call.hostMemberId {
-                if p.state != .connected { call.updateLegState(memberId: p.memberId, .connected) }
-            }
-        }
     }
 
     func legClosed(_ leg: GroupCallLeg, failed: Bool) {
-        guard activeGroupCall != nil else { return }
-        if legs[leg.contact.apiId] === leg {
-            legs.removeValue(forKey: leg.contact.apiId)
+        guard let call = activeGroupCall else { return }
+        if legs[leg.memberId] === leg {
+            legs.removeValue(forKey: leg.memberId)
         }
-        activeGroupCall?.updateLegState(memberId: leg.memberId, failed ? .failed : .left)
-        // Host: stop forwarding the departed participant's audio.
-        scheduleAudioForwardingUpdate()
+        call.updateLegState(memberId: leg.memberId, failed ? .failed : .left)
+        refreshRingingAllowed()
         finishCallIfNoLegs()
     }
 
+    /// Ends the call here once no leg is open and none is still being set up. On the host, members
+    /// who can still accept the ring keep it open (until the join window closes).
     private func finishCallIfNoLegs() {
         guard let call = activeGroupCall, legs.isEmpty else { return }
-        let anyPending = call.callableParticipants.contains { p in
-            p.state == .invited || p.state == .connecting || p.state == .connected
+        let waiting = call.participants.contains { p in
+            p.state == .connecting || (call.isHost && p.state == .invited && p.isCallable)
         }
-        if !anyPending {
+        if !waiting {
             logger.debug("GroupCallCoordinator: all legs closed, finishing call")
             cleanupAfterCall(callKitReason: .remoteEnded)
         }
@@ -661,6 +883,15 @@ final class GroupCallCoordinator: ObservableObject {
             fromMemberId: call.localMemberId
         )
         Task { await GroupCallSignaling.broadcast(control) }
+        // Others may carry on without us: remember the call so the group's call button can rejoin it.
+        if let start = activeStartControl {
+            var stillIn = Set(call.participants.filter { $0.state.isLive || $0.state == .connecting }.map { $0.memberId })
+            if !call.isHost { stillIn.insert(call.hostMemberId) }
+            let recent = RecentGroupCall(control: start, wasHost: call.isHost, stillIn: stillIn, leftAt: Date())
+            if call.isHost || call.participant(memberId: call.hostMemberId)?.state.isLive == true, recent.canRejoin {
+                recentCalls[call.groupId] = recent
+            }
+        }
         for leg in legs.values {
             leg.shutdown(notifyPeer: true)
         }
@@ -690,11 +921,18 @@ final class GroupCallCoordinator: ObservableObject {
                 CallController.shared.reportGroupCallEnded(uuid: uuid, reason: reason)
             }
         }
+        joinWindowTask?.cancel()
+        joinWindowTask = nil
+        ringTimeouts.values.forEach { $0.cancel() }
+        ringTimeouts = [:]
+        lastRingAt = [:]
+        activeStartControl = nil
         let wasCallKitManaged = groupCallKitUUID != nil && Self.usesCallKit
         groupCallKitUUID = nil
         reportedConnectedToCallKit = false
         activeGroupCall = nil
         currentMembers = []
+        refreshRingingAllowed()
         resetCallUIState()
         // We own the session (group calls don't use CallKit) — restore defaults.
         if !wasCallKitManaged {
@@ -706,6 +944,166 @@ final class GroupCallCoordinator: ObservableObject {
         callViewCollapsed = false
         micEnabled = true
         speakerEnabled = false
+        setSpeakingIndicatorsActive(false)
+    }
+
+    // MARK: - Ring someone again
+
+    /// Per member: back to "left" if they haven't joined when the ring window is over.
+    private var ringTimeouts: [String: Task<Void, Never>] = [:]
+    private var lastRingAt: [String: Date] = [:]
+    static let ringAgainInterval: TimeInterval = 15
+
+    /// Whether this person's tile offers Ring: they left or couldn't connect, and this phone may ring them.
+    func canRing(_ p: GroupCallParticipant) -> Bool {
+        guard ringingAllowed, let call = activeGroupCall, p.state == .left || p.state == .failed else { return false }
+        // The host dials whoever accepts, so it needs a direct contact with them.
+        return !call.isHost || p.contact != nil
+    }
+
+    /// Ring someone again, like FaceTime: the host sends the call's `.start` once more, for them only; a
+    /// participant asks the host to.
+    func ringAgain(memberId: String) {
+        guard let call = activeGroupCall, let p = call.participant(memberId: memberId), canRing(p) else { return }
+        if call.isHost {
+            ringAsHost([memberId], in: call)
+            return
+        }
+        guard !recentlyRung(memberId), let hostContact = call.participant(memberId: call.hostMemberId)?.contact else { return }
+        lastRingAt[memberId] = Date()
+        let signal = GroupCallSignal(
+            kind: .ring,
+            instanceId: call.groupCallUUID,
+            fromMemberId: call.localMemberId,
+            toMemberId: call.hostMemberId,
+            memberIds: [memberId]
+        )
+        Task { await GroupCallSignaling.send(signal, to: hostContact) }
+        markRinging([memberId], in: call)
+    }
+
+    /// On the host: ring these members again, those who left or couldn't connect and weren't rung just now.
+    private func ringAsHost(_ memberIds: [String], in call: GroupCall) {
+        guard call.isHost, var control = activeStartControl else { return }
+        let ids = memberIds.filter { id in
+            guard let p = call.participant(memberId: id), p.contact != nil, p.state == .left || p.state == .failed else { return false }
+            return !recentlyRung(id)
+        }
+        guard !ids.isEmpty else { return }
+        for id in ids { lastRingAt[id] = Date() }
+        control.ringMemberIds = ids
+        control.relaysRings = true
+        Task { await GroupCallSignaling.broadcast(control) }
+        markRinging(ids, in: call)
+    }
+
+    private func recentlyRung(_ memberId: String) -> Bool {
+        if let last = lastRingAt[memberId], Date().timeIntervalSince(last) < Self.ringAgainInterval { return true }
+        return false
+    }
+
+    /// Show them as ringing ("ringing…"); back to "left" if they haven't joined after the ring window.
+    private func markRinging(_ memberIds: [String], in call: GroupCall) {
+        let instanceId = call.groupCallUUID
+        for id in memberIds {
+            guard let p = call.participant(memberId: id), p.state == .left || p.state == .failed else { continue }
+            // Anything left of their old leg, so a new one can be set up when they join.
+            if let old = legs.removeValue(forKey: id) { old.shutdown(notifyPeer: false) }
+            call.updateLegState(memberId: id, .invited)
+            ringTimeouts[id]?.cancel()
+            ringTimeouts[id] = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(Self.joinWindow * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard let self, let call = self.activeGroupCall, call.groupCallUUID == instanceId else { return }
+                    self.ringTimeouts[id] = nil
+                    if call.participant(memberId: id)?.state == .invited {
+                        call.updateLegState(memberId: id, .left)
+                        self.finishCallIfNoLegs()
+                    }
+                }
+            }
+        }
+    }
+
+    private func refreshRingingAllowed() {
+        var allowed = false
+        if let call = activeGroupCall {
+            allowed = call.isHost
+                || (activeStartControl?.relaysRings == true && call.participant(memberId: call.hostMemberId)?.state.isLive == true)
+        }
+        if ringingAllowed != allowed { ringingAllowed = allowed }
+    }
+
+    // MARK: - Who is talking
+
+    private var speakingTask: Task<Void, Never>? = nil
+    /// By memberId; "" is this user.
+    private var speakingDetectors: [String: SpeakingDetector] = [:]
+    private var energyMeters: [String: AudioEnergyMeter] = [:]
+
+    /// The call screen calls this while it's showing: every 0.3 s, each leg's received audio level (and this
+    /// user's microphone level) decides whose picture gets the speaking ring.
+    func setSpeakingIndicatorsActive(_ active: Bool) {
+        speakingTask?.cancel()
+        speakingTask = nil
+        speakingDetectors = [:]
+        energyMeters = [:]
+        if let call = activeGroupCall {
+            call.localSpeaking = false
+            for p in call.participants where p.speaking { p.speaking = false }
+        }
+        guard active, activeGroupCall != nil else { return }
+        speakingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.updateSpeaking()
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+    }
+
+    private func updateSpeaking() async {
+        guard let call = activeGroupCall, UIApplication.shared.applicationState == .active else { return }
+        let now = Date().timeIntervalSince1970
+        var localSender: (RTCPeerConnection, RTCRtpSender)? = nil
+        for p in call.participants {
+            guard p.state.isLive,
+                  let connection = legs[p.memberId]?.client?.activeCall?.connection,
+                  let audio = connection.transceivers.first(where: { $0.mediaType == .audio })
+            else {
+                setSpeaking(p, false)
+                continue
+            }
+            if localSender == nil { localSender = (connection, audio.sender) }
+            let report = await connection.statistics(for: audio.receiver)
+            let level = audioLevel(in: report, type: "inbound-rtp", key: p.memberId) ?? 0
+            setSpeaking(p, speakingDetectors[p.memberId, default: SpeakingDetector()].update(level: level, at: now))
+        }
+        var localLevel = 0.0
+        if micEnabled, let local = localSender {
+            let report = await local.0.statistics(for: local.1)
+            localLevel = audioLevel(in: report, type: "media-source", key: "") ?? 0
+        }
+        let speaking = speakingDetectors["", default: SpeakingDetector()].update(level: micEnabled ? localLevel : 0, at: now)
+        if call.localSpeaking != speaking { call.localSpeaking = speaking }
+    }
+
+    private func setSpeaking(_ p: GroupCallParticipant, _ speaking: Bool) {
+        if p.speaking != speaking { p.speaking = speaking }
+        if !speaking && !p.state.isLive { speakingDetectors[p.memberId] = nil }
+    }
+
+    /// The audio level of the first audio stat of `type`: the average since the last sample when WebRTC gives
+    /// running totals, otherwise its momentary `audioLevel`.
+    private func audioLevel(in report: RTCStatisticsReport, type: String, key: String) -> Double? {
+        guard let stat = report.statistics.values.first(where: { s in
+            s.type == type && (s.values["kind"] as? String ?? "audio") == "audio"
+        }) else { return nil }
+        if let energy = (stat.values["totalAudioEnergy"] as? NSNumber)?.doubleValue,
+           let duration = (stat.values["totalSamplesDuration"] as? NSNumber)?.doubleValue {
+            return energyMeters[key, default: AudioEnergyMeter()].level(energy: energy, duration: duration)
+        }
+        return (stat.values["audioLevel"] as? NSNumber)?.doubleValue
     }
 
     // MARK: - Shared audio session (coordinator-owned, non-CallKit mode)
@@ -752,7 +1150,7 @@ final class GroupCallCoordinator: ObservableObject {
             ?? ChatModel.shared.groupMembers.first { $0.wrapped.memberId == memberId }?.wrapped
     }
 
-    private func contact(for member: GroupMember) -> Contact? {
+    func contact(for member: GroupMember) -> Contact? {
         guard let cid = member.memberContactId,
               let chat = ChatModel.shared.getContactChat(cid),
               case let .direct(contact) = chat.chatInfo else { return nil }
@@ -762,16 +1160,21 @@ final class GroupCallCoordinator: ObservableObject {
 
 // MARK: - GroupCallLeg
 
-/// One WebRTC leg of a group call: its own WebRTCClient (groupLegMode) + its
-/// own command processor, driven by the same loop as a 1:1 call but bound to
-/// this leg's contact.
+/// How a leg's signaling travels.
+enum GroupCallLegTransport {
+    /// Host ↔ participant: the 1:1 call API over their direct contact.
+    case contact(Contact)
+    /// Participant ↔ participant: GroupCallSignal messages, passed on by the host.
+    case relayed(host: Contact, instanceId: String, localMemberId: String)
+}
+
+/// One WebRTC leg of a group call: its own WebRTCClient (groupLegMode) + its own command
+/// processor, driven like a 1:1 call. Commands and outgoing signals each run in order.
 @MainActor
 final class GroupCallLeg {
-    let contact: Contact
     let memberId: String
+    let transport: GroupCallLegTransport
     let media: CallMediaType
-    /// True when the deterministic rule says WE send the invitation for this pair.
-    let outgoing: Bool
     let processor = WebRTCCommandProcessor()
     private(set) var client: WebRTCClient?
     private(set) var sharedKey: String?
@@ -784,18 +1187,24 @@ final class GroupCallLeg {
     /// Their offer is waiting for call servers or the relay question; extra ICE candidates are held until it's in.
     private var offerPending = false
     private var heldIce: [String] = []
+    /// Keep WebRTC commands, and signals sent for this leg, in the order they were made.
+    private var lastCommand: Task<Void, Never>? = nil
+    private var lastSend: Task<Void, Never>? = nil
 
-    /// Withdraw an unanswered outgoing leg after this long, so a callee who
-    /// opens the app much later doesn't find a dangling invitation that rings
-    /// (and connects) as a 1:1 call.
+    /// Give up on a leg that hasn't connected after this long (and withdraw a 1:1 invitation,
+    /// so a callee who opens the app much later doesn't find it ringing as a 1:1 call).
     static let connectTimeout: TimeInterval = 90
 
-    init(contact: Contact, memberId: String, media: CallMediaType, outgoing: Bool, coordinator: GroupCallCoordinator) {
-        self.contact = contact
+    init(memberId: String, transport: GroupCallLegTransport, media: CallMediaType, coordinator: GroupCallCoordinator) {
         self.memberId = memberId
+        self.transport = transport
         self.media = media
-        self.outgoing = outgoing
         self.coordinator = coordinator
+    }
+
+    var contactApiId: Int64? {
+        if case let .contact(contact) = transport { return contact.apiId }
+        return nil
     }
 
     private func makeClient() {
@@ -810,47 +1219,74 @@ final class GroupCallLeg {
         Task { await processor.setClient(c) }
     }
 
-    /// We invite: capabilities → (response) apiSendCallInvitation(contact).
-    func startOutgoing() {
-        makeClient()
-        Task { await processor.processCommand(.capabilities(media: media)) }
+    private func command(_ c: WCallCommand) {
+        let prev = lastCommand
+        lastCommand = Task { [processor] in
+            await prev?.value
+            await processor.processCommand(c)
+        }
+    }
+
+    private func armConnectTimeout() {
         connectTimeoutTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.connectTimeout * 1_000_000_000))
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard let self, !self.isConnected, !self.shuttingDown else { return }
-                logger.debug("GroupCallLeg: outgoing leg timed out, withdrawing invitation")
+                logger.debug("GroupCallLeg: leg didn't connect in time, closing it")
                 self.coordinator?.legClosed(self, failed: true)
-                self.shutdown(notifyPeer: true) // apiEndCall withdraws the invitation
+                self.shutdown(notifyPeer: true)
             }
         }
     }
 
-    /// They invited: start WebRTC → (response) offer → apiSendCallOffer(contact).
+    /// Host → participant: capabilities → (response) apiSendCallInvitation(contact).
+    func startOutgoing() {
+        makeClient()
+        command(.capabilities(media: media))
+        armConnectTimeout()
+    }
+
+    /// Participant, invited by the host: start WebRTC → (response) offer → apiSendCallOffer(contact).
     func startIncoming(_ invitation: RcvCallInvitation) {
         sharedKey = invitation.sharedKey
+        startOffer(key: invitation.sharedKey)
+    }
+
+    /// Participant → a participant above it: a fresh media key, then WebRTC makes the offer,
+    /// which goes to them through the host.
+    func startRelayedOffer() {
+        guard let key = GroupCallSignaling.makeMediaKey() else {
+            logger.error("GroupCallLeg: no random bytes for a media key")
+            coordinator?.legClosed(self, failed: true)
+            return
+        }
+        sharedKey = key
+        armConnectTimeout()
+        startOffer(key: key)
+    }
+
+    /// `.start` makes this side's WebRTC offer (the `.offer` response).
+    private func startOffer(key: String?) {
         makeClient()
         Task {
             await CallIceServers.shared.prepareForCall()
-            if await MainActor.run(body: { self.shuttingDown }) { return }
+            if shuttingDown { return }
             let iceServers = getIceServers()
             guard let useRelay = await relayPolicy(for: iceServers, while: { [weak self] in self.map { !$0.shuttingDown } ?? false }) else {
                 refuseWithoutRelay()
                 return
             }
             if shuttingDown { return }
-            await processor.processCommand(.start(
-                media: invitation.callType.media,
-                aesKey: invitation.sharedKey,
-                iceServers: iceServers,
-                relay: useRelay
-            ))
+            command(.start(media: media, aesKey: key, iceServers: iceServers, relay: useRelay))
         }
     }
 
-    /// Their WebRTC offer arrived (we are the inviter side of this leg).
-    func handleRemoteOffer(_ offer: WebRTCSession, sharedKey: String?) {
-        self.sharedKey = sharedKey
+    /// Their WebRTC offer arrived (from the participant via 1:1, or relayed): answer it.
+    func acceptOffer(sdp: String, iceCandidates: String, key: String?) {
+        sharedKey = key
+        makeClient()
+        if case .relayed = transport, connectTimeoutTask == nil { armConnectTimeout() }
         offerPending = true
         Task {
             defer { offerPending = false; heldIce = [] }
@@ -862,21 +1298,27 @@ final class GroupCallLeg {
                 return
             }
             if shuttingDown { return }
-            await processor.processCommand(.offer(
-                offer: offer.rtcSession,
-                iceCandidates: offer.rtcIceCandidates,
-                media: media,
-                aesKey: sharedKey,
-                iceServers: iceServers,
-                relay: useRelay
-            ))
+            command(.offer(offer: sdp, iceCandidates: iceCandidates, media: media, aesKey: key, iceServers: iceServers, relay: useRelay))
             // Extra candidates that arrived meanwhile, in order, after the offer.
             while !heldIce.isEmpty {
                 let held = heldIce
                 heldIce = []
-                for ice in held { await processor.processCommand(.ice(iceCandidates: ice)) }
+                for ice in held { command(.ice(iceCandidates: ice)) }
             }
         }
+    }
+
+    func acceptAnswer(sdp: String, iceCandidates: String) {
+        command(.answer(answer: sdp, iceCandidates: iceCandidates))
+    }
+
+    func addIce(_ iceCandidates: String) {
+        // Their offer is still waiting (call servers or the relay question): keep these until it's in.
+        if offerPending {
+            heldIce.append(iceCandidates)
+            return
+        }
+        command(.ice(iceCandidates: iceCandidates))
     }
 
     /// "Always use relay" with no relay available, and the user didn't choose to connect directly.
@@ -887,35 +1329,40 @@ final class GroupCallLeg {
         shutdown(notifyPeer: true)
     }
 
-    func handleRemoteAnswer(_ answer: WebRTCSession) {
-        Task { await processor.processCommand(.answer(answer: answer.rtcSession, iceCandidates: answer.rtcIceCandidates)) }
-    }
-
-    func handleRemoteIce(_ extraInfo: WebRTCExtraInfo) {
-        // Their offer is still waiting (call servers or the relay question): keep these until it's in.
-        if offerPending {
-            heldIce.append(extraInfo.rtcIceCandidates)
-            return
-        }
-        Task { await processor.processCommand(.ice(iceCandidates: extraInfo.rtcIceCandidates)) }
-    }
-
     /// Close this leg. Never touches the shared audio session (groupLegMode).
     func shutdown(notifyPeer: Bool) {
         guard !shuttingDown else { return }
         shuttingDown = true
         connectTimeoutTask?.cancel()
         connectTimeoutTask = nil
-        let contact = self.contact
         let client = self.client
-        Task {
+        let prev = lastCommand
+        Task { [processor] in
+            await prev?.value
             await processor.processCommand(.end)
             await processor.setClient(nil)
             client?.endCall()
-            if notifyPeer {
+        }
+        guard notifyPeer else { return }
+        switch transport {
+        case let .contact(contact):
+            Task {
                 do { try await apiEndCall(contact) }
                 catch { logger.error("GroupCallLeg: apiEndCall error: \(responseError(error))") }
             }
+        case .relayed:
+            sendSignal(.end)
+        }
+    }
+
+    /// Relayed legs: send a signal for this leg to the host, which passes it on.
+    private func sendSignal(_ kind: GroupCallSignalKind, sdp: String? = nil, iceCandidates: String? = nil, aesKey: String? = nil) {
+        guard case let .relayed(host, instanceId, localMemberId) = transport else { return }
+        let signal = GroupCallSignal(kind: kind, instanceId: instanceId, fromMemberId: localMemberId, toMemberId: memberId, sdp: sdp, iceCandidates: iceCandidates, aesKey: aesKey)
+        let prev = lastSend
+        lastSend = Task {
+            await prev?.value
+            await GroupCallSignaling.send(signal, to: host)
         }
     }
 
@@ -925,25 +1372,41 @@ final class GroupCallLeg {
         guard !shuttingDown else { return }
         switch msg.resp {
         case let .capabilities(capabilities):
+            guard case let .contact(contact) = transport else { return }
             let callType = CallType(media: media, capabilities: capabilities)
             Task {
                 do { try await apiSendCallInvitation(contact, callType) }
                 catch { logger.error("GroupCallLeg: apiSendCallInvitation error: \(responseError(error))") }
             }
         case let .offer(offer, iceCandidates, capabilities):
-            Task {
-                do { try await apiSendCallOffer(contact, offer, iceCandidates, media: media, capabilities: capabilities) }
-                catch { logger.error("GroupCallLeg: apiSendCallOffer error: \(responseError(error))") }
+            switch transport {
+            case let .contact(contact):
+                Task {
+                    do { try await apiSendCallOffer(contact, offer, iceCandidates, media: media, capabilities: capabilities) }
+                    catch { logger.error("GroupCallLeg: apiSendCallOffer error: \(responseError(error))") }
+                }
+            case .relayed:
+                sendSignal(.offer, sdp: offer, iceCandidates: iceCandidates, aesKey: sharedKey)
             }
         case let .answer(answer, iceCandidates):
-            Task {
-                do { try await apiSendCallAnswer(contact, answer, iceCandidates) }
-                catch { logger.error("GroupCallLeg: apiSendCallAnswer error: \(responseError(error))") }
+            switch transport {
+            case let .contact(contact):
+                Task {
+                    do { try await apiSendCallAnswer(contact, answer, iceCandidates) }
+                    catch { logger.error("GroupCallLeg: apiSendCallAnswer error: \(responseError(error))") }
+                }
+            case .relayed:
+                sendSignal(.answer, sdp: answer, iceCandidates: iceCandidates)
             }
         case let .ice(iceCandidates):
-            Task {
-                do { try await apiSendCallExtraInfo(contact, iceCandidates) }
-                catch { logger.error("GroupCallLeg: apiSendCallExtraInfo error: \(responseError(error))") }
+            switch transport {
+            case let .contact(contact):
+                Task {
+                    do { try await apiSendCallExtraInfo(contact, iceCandidates) }
+                    catch { logger.error("GroupCallLeg: apiSendCallExtraInfo error: \(responseError(error))") }
+                }
+            case .relayed:
+                sendSignal(.ice, iceCandidates: iceCandidates)
             }
         case let .connection(state):
             let status = state.connectionState
@@ -959,13 +1422,15 @@ final class GroupCallLeg {
             } else if status == "failed" || status == "closed" {
                 coordinator?.legClosed(self, failed: status == "failed" || dropped)
             }
-            // Same call-history rule as 1:1 calls (see ActiveCallView).
-            let reportedStatus: String? =
-                status == "disconnected" || (status == "failed" && isConnected)
-                ? nil
-                : status == "closed" ? "disconnected" : status
-            if let reportedStatus {
-                Task { try? await apiCallStatus(contact, reportedStatus) }
+            // Same call-history rule as 1:1 calls (see ActiveCallView); relayed legs have no call record.
+            if case let .contact(contact) = transport {
+                let reportedStatus: String? =
+                    status == "disconnected" || (status == "failed" && isConnected)
+                    ? nil
+                    : status == "closed" ? "disconnected" : status
+                if let reportedStatus {
+                    Task { try? await apiCallStatus(contact, reportedStatus) }
+                }
             }
         case let .connected(connectionInfo):
             isConnected = true

@@ -41,7 +41,7 @@ struct CallSettings: View {
                     }
                 }
 
-                if !CallController.isInChina {
+                if !CallController.isInChina && !CallController.isOnMac {
                     Section {
                         Toggle("Use iOS call interface", isOn: $callKitEnabled)
                         Toggle("Show calls in phone history", isOn: $callKitCallsInRecents)

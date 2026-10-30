@@ -110,7 +110,8 @@ final class CallIceServers {
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 15
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        let session = URLSession(configuration: config)
+        // Through the SOCKS proxy when one is set; if it can't be used, keep the current list.
+        guard let session = AppWebSession.make(config) else { return }
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "accept")

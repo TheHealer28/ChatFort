@@ -54,8 +54,8 @@ struct ChatPreviewView: View {
     }
 
     var body: some View {
-        // ChatFort: a hidden Crowd mesh link message not deleted yet is never the preview.
-        let cItem = chat.chatItems.last.flatMap { $0.content.msgContent?.isChatfortMeshLink == true ? nil : $0 }
+        // ChatFort: a hidden Crowd mesh link or group-call message not deleted yet is never the preview.
+        let cItem = chat.chatItems.last.flatMap { $0.isHiddenFromChat ? nil : $0 }
         return ZStack {
             HStack(spacing: 0) {
                 // Inqalaab: left accent strip showing connection status
@@ -97,7 +97,7 @@ struct ChatPreviewView: View {
 
                     ZStack(alignment: .topTrailing) {
                         let chat = activeContentPreview?.chat ?? chat
-                        let ci = activeContentPreview?.ci ?? chat.chatItems.last.flatMap { $0.content.msgContent?.isChatfortMeshLink == true ? nil : $0 }
+                        let ci = activeContentPreview?.ci ?? chat.chatItems.last.flatMap { $0.isHiddenFromChat ? nil : $0 }
                         let mc = ci?.content.msgContent
                         HStack(alignment: .top) {
                             let deleted = ci?.isDeletedContent == true || ci?.meta.itemDeleted != nil

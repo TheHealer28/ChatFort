@@ -695,6 +695,9 @@ struct ScannerInView: View {
                 CodeScannerView(codeTypes: [.qr], scanMode: scanMode, isPaused: scannerPaused?.wrappedValue ?? false, completion: processQRCode)
                     .aspectRatio(1, contentMode: .fit)
                     .cornerRadius(12)
+                    // Not taller than the screen on an iPad or an unfolded iPhone Duo.
+                    .frame(maxWidth: 400)
+                    .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
@@ -937,7 +940,7 @@ private func showAskCurrentOrIncognitoProfileSheet(
             ),
             UIAlertAction(
                 title: NSLocalizedString("Cancel", comment: "new chat action"),
-                style: .default,
+                style: .cancel,
                 handler: { _ in
                     cleanup?()
                 }
@@ -973,7 +976,7 @@ private func showAskCurrentOrIncognitoProfileConnectContactViaAddressSheet(
             ),
             UIAlertAction(
                 title: NSLocalizedString("Cancel", comment: "new chat action"),
-                style: .default,
+                style: .cancel,
                 handler: { _ in
                     cleanup?()
                 }
@@ -1018,7 +1021,7 @@ private func showOwnGroupLinkConfirmConnectSheet(
             ),
             UIAlertAction(
                 title: NSLocalizedString("Cancel", comment: "new chat action"),
-                style: .default,
+                style: .cancel,
                 handler: { _ in
                     cleanup?()
                 }
@@ -1387,16 +1390,13 @@ func planAndConnect(
                             )
                         }
                     case .connectingConfirmReconnect:
-                        logger.debug("planAndConnect, .groupLink, .connectingConfirmReconnect")
+                        // ChatFort: never offer to join again. Each repeat request joined the same
+                        // person again, giving duplicate members in the group and duplicate, stuck
+                        // group chats on their phone. The first request completes when the group
+                        // owner's phone is online.
+                        logger.debug("planAndConnect, .groupLink, .connectingConfirmReconnect, already joining")
                         await MainActor.run {
-                            showAskCurrentOrIncognitoProfileSheet(
-                                title: NSLocalizedString("You are already joining the group!\nRepeat join request?", comment: "new chat sheet title"),
-                                actionStyle: .destructive,
-                                connectionLink: connectionLink,
-                                connectionPlan: connectionPlan,
-                                dismiss: dismiss,
-                                cleanup: cleanup
-                            )
+                            showGroupLinkConnectingAlert(groupInfo: nil, cleanup: cleanup)
                         }
                     case let .connectingProhibit(groupInfo_):
                         logger.debug("planAndConnect, .groupLink, .connectingProhibit")

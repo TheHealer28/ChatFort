@@ -15,6 +15,7 @@ struct SetNotificationsMode: View {
     @State private var notificationMode = NotificationsMode.instant
     @State private var showAlert: NotificationAlert?
     @State private var showInfo: Bool = false
+    @Environment(\.onboardingScale) private var s
 
     var body: some View {
         GeometryReader { g in
@@ -59,7 +60,9 @@ struct SetNotificationsMode: View {
                     }
                 }
                 .padding(25)
-                .frame(minHeight: g.size.height)
+                // Not stretched across an iPad or an unfolded iPhone Duo.
+                .frame(maxWidth: 640 * s)
+                .frame(maxWidth: .infinity, minHeight: g.size.height)
             }
             if #available(iOS 16.4, *) {
                 v.scrollBounceBehavior(.basedOnSize)
@@ -116,6 +119,7 @@ struct NtfModeSelector: View {
     var mode: NotificationsMode
     @Binding var selection: NotificationsMode
     @State private var tapped = false
+    @Environment(\.onboardingScale) private var s
 
     var body: some View {
         ZStack {
@@ -123,7 +127,7 @@ struct NtfModeSelector: View {
                 Image(systemName: mode.icon)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: mode.icon == "bolt" ? 14 : 18, height: 18)
+                    .frame(width: (mode.icon == "bolt" ? 14 : 18) * s, height: 18 * s)
                     .foregroundColor(selection == mode ? theme.colors.primary : theme.colors.secondary)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(mode.label)

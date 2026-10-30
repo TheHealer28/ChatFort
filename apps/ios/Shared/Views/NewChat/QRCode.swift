@@ -76,6 +76,8 @@ struct QRCode: View {
                             .clipShape(Circle())
                         }
                     }
+                    // Follows rotation and window resizing (iPad, iPhone Duo).
+                    .onChange(of: w) { width = $0 }
                     .onAppear {
                         width = w
                         makeScreenshotFunc = {
@@ -92,6 +94,8 @@ struct QRCode: View {
         }
         .onTapGesture(perform: makeScreenshotFunc)
         .task { image = await generateImage(uri, tintColor: tintColor, errorLevel: small ? "M" : "L") }
+        // Not screen-sized on an iPad or an unfolded iPhone Duo.
+        .frame(maxWidth: small ? .infinity : 400, maxHeight: small ? .infinity : 400)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -84,6 +84,11 @@ class PanicWipeManager: ObservableObject {
 
                 // Steps 9-12 must run on main thread (initializeChat accesses ChatModel @Published properties)
                 try await MainActor.run {
+                    // An unsent draft saved while the chat closed (step 6) must not reach the new profile:
+                    // chat ids start again from 1 there.
+                    m.draft = nil
+                    m.draftChatId = nil
+                    m.layoutComposeStash = nil
                     m.chatDbChanged = true
                     m.chatInitialized = false
 
@@ -126,6 +131,8 @@ class PanicWipeManager: ObservableObject {
             } catch {
                 logger.error("Inqalaab: Panic wipe error: \(error)")
                 await MainActor.run {
+                    ChatModel.shared.draft = nil
+                    ChatModel.shared.draftChatId = nil
                     self.wipeInProgress = false
                     self.panicTriggered = false
                     // Restart shake detector so user can retry

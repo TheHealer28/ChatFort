@@ -100,7 +100,7 @@ struct ChatListNavLink: View {
                             deleteContactDialog(
                                 chat,
                                 contact,
-                                dismissToChatList: false,
+                                dismissToChatList: chatModel.chatId == chat.chatInfo.id,
                                 showAlert: { alert = $0 },
                                 showActionSheet: { actionSheet = $0 },
                                 showSheetContent: { sheet = $0 }
@@ -168,7 +168,7 @@ struct ChatListNavLink: View {
                                 deleteContactDialog(
                                     chat,
                                     contact,
-                                    dismissToChatList: false,
+                                    dismissToChatList: chatModel.chatId == chat.chatInfo.id,
                                     showAlert: { alert = $0 },
                                     showActionSheet: { actionSheet = $0 },
                                     showSheetContent: { sheet = $0 }
@@ -187,7 +187,7 @@ struct ChatListNavLink: View {
                             deleteContactDialog(
                                 chat,
                                 contact,
-                                dismissToChatList: false,
+                                dismissToChatList: chatModel.chatId == chat.chatInfo.id,
                                 showAlert: { alert = $0 },
                                 showActionSheet: { actionSheet = $0 },
                                 showSheetContent: { sheet = $0 }

@@ -599,6 +599,14 @@ struct ComposeView: View {
             }
         }
         .onDisappear {
+            // ChatFort: during a panic wipe nothing typed here is saved as a draft or sent.
+            if PanicWipeManager.shared.wipeInProgress {
+                cancelCurrentVoiceRecording()
+                chatModel.draft = nil
+                chatModel.draftChatId = nil
+                chatModel.removeLiveDummy(animated: false)
+                return
+            }
             if composeState.liveMessage != nil
                 && (!composeState.message.isEmpty || composeState.liveMessage?.sentMsg != nil) {
                 cancelCurrentVoiceRecording()

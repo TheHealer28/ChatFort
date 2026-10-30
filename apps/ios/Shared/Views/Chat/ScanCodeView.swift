@@ -20,6 +20,7 @@ struct ScanCodeView: View {
             CodeScannerView(codeTypes: [.qr], scanMode: .oncePerCode, completion: processQRCode)
                 .aspectRatio(1, contentMode: .fit)
                 .cornerRadius(12)
+                .frame(maxWidth: 400)
             Text("Scan security code from your contact's app.")
                 .padding(.top)
         }

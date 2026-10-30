@@ -121,9 +121,13 @@ struct SheetRepresentable<Content: View>: UIViewControllerRepresentable {
                 sheet.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan(gesture:))))
                 sheet.translatesAutoresizingMaskIntoConstraints = false
                 view.addSubview(sheet)
+                // Full width on phones; at most 600 wide and centred on an iPad or an unfolded iPhone Duo.
+                let fullWidth = sheet.widthAnchor.constraint(equalTo: view.widthAnchor)
+                fullWidth.priority = .defaultHigh
                 NSLayoutConstraint.activate([
-                    hostingController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                    hostingController.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                    sheet.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                    sheet.widthAnchor.constraint(lessThanOrEqualToConstant: 600),
+                    fullWidth,
                     hostingController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
                 ])
             }

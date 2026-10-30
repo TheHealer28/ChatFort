@@ -147,9 +147,9 @@ struct LockdownModeView: View {
                 .foregroundColor(isProtected ? InqalaabGreen : .gray)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(LocalizedStringKey(title))
                     .font(.body)
-                Text(detail)
+                Text(LocalizedStringKey(detail))
                     .font(.caption)
                     .foregroundColor(.secondary)
             }

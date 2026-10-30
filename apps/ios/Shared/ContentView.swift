@@ -165,6 +165,11 @@ struct ContentView: View {
         }
         .onAppear {
             reactOnDarkThemeChanges(systemInDarkThemeCurrently)
+            // On a Mac the app is already active when it starts, so the scene phase never changes to active
+            // and calls without CallKit would never connect.
+            if scenePhase == .active {
+                canConnectViewCall = !prefPerformLA || contentAccessAuthenticationExtended || unlockedRecently()
+            }
             // Inqalaab: Deadman's switch — auto-wipe if user hasn't opened app within configured hours
             checkDeadmanSwitch()
         }

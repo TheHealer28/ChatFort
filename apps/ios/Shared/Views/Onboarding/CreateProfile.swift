@@ -143,6 +143,7 @@ struct CreateProfile: View {
 
 struct CreateFirstProfile: View {
     @EnvironmentObject var m: ChatModel
+    @Environment(\.onboardingScale) private var s
     @EnvironmentObject var theme: AppTheme
     @Environment(\.dismiss) var dismiss
     @State private var displayName: String = ""
@@ -201,6 +202,7 @@ struct CreateFirstProfile: View {
                     onboardingButtonPlaceholder()
                 }
             }
+            .frame(maxWidth: .infinity)
         }
         .onAppear() {
             if #available(iOS 16, *) {
@@ -214,7 +216,9 @@ struct CreateFirstProfile: View {
         }
         .padding(.horizontal, 25)
         .padding(.bottom, 25)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Not stretched across an iPad or an unfolded iPhone Duo.
+        .frame(maxWidth: 640 * s)
+        .frame(maxWidth: .infinity)
         if #available(iOS 16, *) {
             return v.padding(.top, 10)
         } else {
