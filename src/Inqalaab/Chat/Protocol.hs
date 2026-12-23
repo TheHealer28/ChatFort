@@ -341,6 +341,8 @@ data ChatMsgEvent (e :: MsgEncoding) where
   XGrpMemRestrict :: MemberId -> MemberRestrictions -> ChatMsgEvent 'Json
   XGrpMemCon :: MemberId -> ChatMsgEvent 'Json
   XGrpMemConAll :: MemberId -> ChatMsgEvent 'Json -- TODO not implemented
+  -- ChatFort: one step of the quantum-resistant handshake on a member connection (no chat items; older apps ignore it)
+  XGrpPQ :: Int -> ChatMsgEvent 'Json
   XGrpMemDel :: MemberId -> Bool -> ChatMsgEvent 'Json
   XGrpLeave :: ChatMsgEvent 'Json
   XGrpDel :: ChatMsgEvent 'Json
@@ -862,6 +864,7 @@ data CMEventTag (e :: MsgEncoding) where
   XGrpMemRestrict_ :: CMEventTag 'Json
   XGrpMemCon_ :: CMEventTag 'Json
   XGrpMemConAll_ :: CMEventTag 'Json
+  XGrpPQ_ :: CMEventTag 'Json
   XGrpMemDel_ :: CMEventTag 'Json
   XGrpLeave_ :: CMEventTag 'Json
   XGrpDel_ :: CMEventTag 'Json
@@ -915,6 +918,7 @@ instance MsgEncodingI e => StrEncoding (CMEventTag e) where
     XGrpMemRestrict_ -> "x.grp.mem.restrict"
     XGrpMemCon_ -> "x.grp.mem.con"
     XGrpMemConAll_ -> "x.grp.mem.con.all"
+    XGrpPQ_ -> "x.grp.pq"
     XGrpMemDel_ -> "x.grp.mem.del"
     XGrpLeave_ -> "x.grp.leave"
     XGrpDel_ -> "x.grp.del"
@@ -969,6 +973,7 @@ instance StrEncoding ACMEventTag where
         "x.grp.mem.restrict" -> XGrpMemRestrict_
         "x.grp.mem.con" -> XGrpMemCon_
         "x.grp.mem.con.all" -> XGrpMemConAll_
+        "x.grp.pq" -> XGrpPQ_
         "x.grp.mem.del" -> XGrpMemDel_
         "x.grp.leave" -> XGrpLeave_
         "x.grp.del" -> XGrpDel_
@@ -1019,6 +1024,7 @@ toCMEventTag msg = case msg of
   XGrpMemRestrict _ _ -> XGrpMemRestrict_
   XGrpMemCon _ -> XGrpMemCon_
   XGrpMemConAll _ -> XGrpMemConAll_
+  XGrpPQ _ -> XGrpPQ_
   XGrpMemDel {} -> XGrpMemDel_
   XGrpLeave -> XGrpLeave_
   XGrpDel -> XGrpDel_
@@ -1136,6 +1142,7 @@ appJsonToCM AppMessageJson {v, msgId, event, params} = do
       XGrpMemRestrict_ -> XGrpMemRestrict <$> p "memberId" <*> p "memberRestrictions"
       XGrpMemCon_ -> XGrpMemCon <$> p "memberId"
       XGrpMemConAll_ -> XGrpMemConAll <$> p "memberId"
+      XGrpPQ_ -> XGrpPQ <$> p "step"
       XGrpMemDel_ -> XGrpMemDel <$> p "memberId" <*> Right (fromRight False $ p "messages")
       XGrpLeave_ -> pure XGrpLeave
       XGrpDel_ -> pure XGrpDel
@@ -1195,6 +1202,7 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
       XGrpMemRestrict memId memRestrictions -> o ["memberId" .= memId, "memberRestrictions" .= memRestrictions]
       XGrpMemCon memId -> o ["memberId" .= memId]
       XGrpMemConAll memId -> o ["memberId" .= memId]
+      XGrpPQ step -> o ["step" .= step]
       XGrpMemDel memId messages -> o $ ("messages" .=? if messages then Just True else Nothing) ["memberId" .= memId]
       XGrpLeave -> JM.empty
       XGrpDel -> JM.empty

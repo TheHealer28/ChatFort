@@ -271,7 +271,7 @@ final class GroupCallCoordinator: ObservableObject {
         let ordered = recent.stillIn.subtracting([localMemberId]).sorted() + others.subtracting(recent.stillIn).sorted()
         let resolved = ordered.compactMap { id -> (member: GroupMember, contact: Contact?)? in
             guard let gm = member(forMemberId: id) else { return nil }
-            return (gm, contact(for: gm))
+            return (gm, callableContact(for: gm))
         }
         let call = GroupCall.make(
             groupCallUUID: recent.control.instanceId,
@@ -601,7 +601,7 @@ final class GroupCallCoordinator: ObservableObject {
         // Only people on the call's roster join; anyone the caller left out is ignored.
         let onRoster = memberId == call.hostMemberId || activeStartControl?.participantMemberIds?.contains(memberId) == true
         if call.participant(memberId: memberId) == nil, onRoster, let gm = member(forMemberId: memberId) {
-            let c = contact(for: gm)
+            let c = call.isHost ? callableContact(for: gm) : contact(for: gm)
             call.addParticipant(GroupCallParticipant(
                 memberId: gm.memberId,
                 groupMemberId: gm.groupMemberId,
@@ -1142,7 +1142,7 @@ final class GroupCallCoordinator: ObservableObject {
     private func resolveCurrentMembers(excluding localMemberId: String) -> [(member: GroupMember, contact: Contact?)] {
         currentMembers
             .filter { $0.memberId != localMemberId && $0.memberCurrent }
-            .map { (member: $0, contact: contact(for: $0)) }
+            .map { (member: $0, contact: callableContact(for: $0)) }
     }
 
     private func member(forMemberId memberId: String) -> GroupMember? {
@@ -1155,6 +1155,14 @@ final class GroupCallCoordinator: ObservableObject {
               let chat = ChatModel.shared.getContactChat(cid),
               case let .direct(contact) = chat.chatInfo else { return nil }
         return contact
+    }
+
+    /// The host's contact with a member it may call. Every key of a group call travels through the host's
+    /// direct chats (its own legs, and the keys it passes between participants), so the host only calls
+    /// members whose chat with it is quantum resistant (ios-alignment-32). Others count as having no contact.
+    func callableContact(for member: GroupMember) -> Contact? {
+        guard let c = contact(for: member), c.activeConn?.connPQEnabled == true else { return nil }
+        return c
     }
 }
 

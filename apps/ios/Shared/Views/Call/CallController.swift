@@ -44,6 +44,9 @@ class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, Obse
     @Published var activeCallInvitation: RcvCallInvitation?
     var shouldSuspendChat: Bool = false
     var fulfillOnConnect: CXAnswerCallAction? = nil
+    /// Inqalaab: calls rung from a push while ChatFort was closed, by contact, until they end. iOS starts the app
+    /// just for the call and doesn't load its invitation, so a caller's hang-up finds the call screen here.
+    private var pushKitCalls: [ChatId: UUID] = [:]
 
     // PKPushRegistry is used from notification service extension
     private let registry = PKPushRegistry(queue: nil)
@@ -102,6 +105,7 @@ class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, Obse
 
                 if callManager.answerIncomingCall(callUUID: action.callUUID.uuidString.lowercased()) {
                     logger.debug("CallController.provider answered on call")
+                    forgetPushKitCall(action.callUUID)
                     // WebRTC call should be in connected state to fulfill.
                     // Otherwise no audio and mic working on lockscreen
                     fulfillOnConnect = action
@@ -126,13 +130,40 @@ class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, Obse
         // Should be nil here if connection was in connected state
         fulfillOnConnect?.fail()
         fulfillOnConnect = nil
-        callManager.endCall(callUUID: action.callUUID.uuidString.lowercased()) { ok in
+        forgetPushKitCall(action.callUUID)
+        let callUUID = action.callUUID.uuidString.lowercased()
+        callManager.endCall(callUUID: callUUID) { ok in
             if ok {
                 action.fulfill()
+                self.suspendOnEndCall()
             } else {
-                action.fail()
+                // Inqalaab: declined on the lock screen while ChatFort was closed. iOS started the app just
+                // for this call, so the invitation isn't loaded yet and the caller would keep ringing. Close
+                // the call screen now and decline once chat is running, as answering does.
+                action.fulfill()
+                self.declineWhenChatStarts(callUUID)
             }
-            self.suspendOnEndCall()
+        }
+    }
+
+    /// Inqalaab: decline a call whose invitation isn't loaded yet, then give the decline time to go out
+    /// before iOS suspends the app again.
+    private func declineWhenChatStarts(_ callUUID: String) {
+        let endBGTask = beginBGTask()
+        Task {
+            guard await waitUntilChatStarted(timeoutMs: 20_000, stepMs: 500) else {
+                logger.error("CallController: chat didn't start, the decline wasn't sent")
+                endBGTask()
+                return
+            }
+            try? await justRefreshCallInvitations()
+            await MainActor.run {
+                self.callManager.endCall(callUUID: callUUID) { ok in
+                    logger.debug("CallController: declined after chat started: \(ok)")
+                    self.suspendOnEndCall()
+                    DispatchQueue.global().asyncAfter(deadline: .now() + msgDelay, execute: endBGTask)
+                }
+            }
         }
     }
 
@@ -248,6 +279,7 @@ class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, Obse
         }
         // Extract the call information from the push notification payload
         let m = ChatModel.shared
+        var ringing: (contactId: ChatId, uuid: UUID)? = nil
         if let contactId = payload.dictionaryPayload["contactId"] as? String,
            let displayName = payload.dictionaryPayload["displayName"] as? String,
            let callUUID = payload.dictionaryPayload["callUUID"] as? String,
@@ -261,10 +293,13 @@ class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, Obse
             logger.debug("Inqalaab CallController: parsed call from \(displayName), callAge=\(callAge)s, uuid=\(callUUID)")
             if callAge >= -180 {
                 logger.debug("Inqalaab CallController: REPORTING incoming call to CallKit (full-screen UI)")
+                self.pushKitCalls[contactId] = uuid
+                ringing = (contactId, uuid)
                 self.provider?.reportNewIncomingCall(with: uuid, update: update) { error in
                     if let error = error {
                         logger.error("Inqalaab CallController: reportNewIncomingCall FAILED: \(error.localizedDescription)")
                         m.callInvitations.removeValue(forKey: contactId)
+                        DispatchQueue.main.async { self.forgetPushKitCall(uuid) }
                     } else {
                         logger.debug("Inqalaab CallController: reportNewIncomingCall SUCCESS — CallKit UI should be visible")
                     }
@@ -297,6 +332,41 @@ class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, Obse
         startChatForCall()
         logger.debug("CallController: started chat")
         self.shouldSuspendChat = true
+        if let ringing { endIfCallerAlreadyHungUp(ringing.contactId, ringing.uuid) }
+    }
+
+    /// Inqalaab: the caller hung up before this call was answered or declined. When iOS started ChatFort just for
+    /// the call, its invitation isn't loaded, so the call screen is found by contact and closed.
+    func reportPushKitCallRemoteEnded(contactId: ChatId) {
+        guard ChatModel.shared.activeCall?.contact.id != contactId,
+              let uuid = pushKitCalls.removeValue(forKey: contactId) else { return }
+        logger.debug("CallController: the caller hung up a call rung while ChatFort was closed")
+        provider?.reportCall(with: uuid, endedAt: nil, reason: .remoteEnded)
+        suspendOnEndCall()
+    }
+
+    private func forgetPushKitCall(_ uuid: UUID) {
+        pushKitCalls = pushKitCalls.filter { $0.value != uuid }
+    }
+
+    /// Inqalaab: a hang-up that arrives before chat starts here is taken by the notification extension, so once
+    /// chat runs, check the call is still waiting and close the call screen if it isn't.
+    private func endIfCallerAlreadyHungUp(_ contactId: ChatId, _ uuid: UUID) {
+        Task {
+            guard await waitUntilChatStarted(timeoutMs: 20_000, stepMs: 500) else { return }
+            do {
+                try await justRefreshCallInvitations()
+            } catch {
+                logger.error("CallController: couldn't check whether the call is still waiting: \(error)")
+                return
+            }
+            await MainActor.run {
+                guard self.pushKitCalls[contactId] == uuid, self.fulfillOnConnect == nil else { return }
+                if ChatModel.shared.callInvitations[contactId]?.callUUID != uuid.uuidString.lowercased() {
+                    self.reportPushKitCallRemoteEnded(contactId: contactId)
+                }
+            }
+        }
     }
 
     // This function fulfils the requirement to always report a call when PushKit notification is received,

@@ -88,7 +88,9 @@ enum CallState {
         case .waitCapabilities: return "starting…"
         case .invitationSent: return "waiting for answer…"
         case .invitationAccepted: return "starting…"
-        case .offerSent: return "waiting for confirmation…"
+        // Inqalaab: the answering phone waits here while the call's encryption keys go to the caller and back,
+        // so say what is happening instead of "waiting for confirmation".
+        case .offerSent: return "securing your call…"
         case .offerReceived: return "received answer…"
         case .answerReceived: return "received confirmation…"
         case .negotiated: return "connecting…"

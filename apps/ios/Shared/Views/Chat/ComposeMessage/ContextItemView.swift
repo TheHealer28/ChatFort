@@ -11,6 +11,7 @@ import InqalaabChat
 
 struct ContextItemView: View {
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.layoutDirection) private var layoutDirection
     @ObservedObject var chat: Chat
     let contextItems: [ChatItem]
     let contextIcon: String
@@ -65,8 +66,12 @@ struct ContextItemView: View {
     }
 
     private func msgContentView(lines: Int, contextItem: ChatItem) -> some View {
-        contextMsgPreview(contextItem)
-            .multilineTextAlignment(isRightToLeft(contextItem.text) ? .trailing : .leading)
+        // Inqalaab: text keeps its own alignment in either UI direction, as in message bubbles
+        // (FramedItemView). .leading is the right edge in the Urdu UI.
+        let rtl = isRightToLeft(contextItem.text)
+        let rtlUI = layoutDirection == .rightToLeft
+        return contextMsgPreview(contextItem)
+            .multilineTextAlignment(rtl == rtlUI ? .leading : .trailing)
             .lineLimit(lines)
     }
 

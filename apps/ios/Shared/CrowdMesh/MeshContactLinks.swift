@@ -42,20 +42,51 @@ struct MeshContactLink: Codable, Equatable {
     private(set) var answerUntilMs: UInt64 = 0
     /// The answer still has to go out (survives the app being stopped before it's sent).
     private(set) var answerUnsent = false
+    /// The pair key was made by this version: our seed in it only travels in quantum-resistant chats
+    /// (ios-alignment-32, Android's "pq"). The key comes from both seeds, so one that travelled
+    /// quantum-resistant protects it. Optional so that older saved links still decode: nil = older.
+    private(set) var pqLinked: Bool?
+    /// An older link's one re-link round has started (Android's "rl"): its offer count was reset once.
+    private(set) var relinkStarted: Bool?
+    /// `pendingSeed` was made by this version, so it only travels in quantum-resistant chats. An older
+    /// pending offer may have gone out in a chat that wasn't: it is never linked to, and is replaced
+    /// by a new one (its count starts again). nil = older, or no pending offer.
+    private(set) var pendingPQ: Bool?
 
     var isLinked: Bool { keys != nil }
+    /// Linked by a version that swapped the seeds over a chat that may not have been quantum resistant.
+    var needsRelink: Bool { keys != nil && pqLinked != true }
+    /// Our pending offer, if this version made it.
+    private var pqPendingSeed: Data? { pendingPQ == true ? pendingSeed : nil }
+
+    private mutating func dropPendingOffer() {
+        pendingSeed = nil
+        pendingPQ = nil
+        pendingDay = 0
+        offersSent = 0
+        lastOfferMs = 0
+    }
 
     init() {}
 
     /// The offer to send now, if any: the first one (again, until it's confirmed sent), or the single
     /// re-send of an unanswered offer after 3 days (contacts on older apps see the fallback text, so
     /// never more than two). Call `offerSent` once it's out. The seed is kept before sending, so an
-    /// answer that races the send still links.
+    /// answer that races the send still links. An older link is offered again once with a new seed
+    /// (same limits); its old key stays in use until the new one is made.
+    /// Only call this for a contact whose chat is quantum resistant.
     mutating func offerToSend(nowMs: UInt64, newSeed: () -> Data = { MeshCrypto.randomBytes(32) }) -> MeshLinkOffer? {
-        guard keys == nil, offersSent < MeshContactLink.maxOffers else { return nil }
+        if needsRelink, relinkStarted != true {
+            relinkStarted = true
+            dropPendingOffer()
+        }
+        // An older version's unanswered offer: replaced once by one of ours.
+        if pendingSeed != nil, pendingPQ != true { dropPendingOffer() }
+        guard keys == nil || needsRelink, offersSent < MeshContactLink.maxOffers else { return nil }
         if pendingSeed == nil {
             guard offersSent == 0 else { return nil }
             pendingSeed = newSeed()
+            pendingPQ = true
             pendingDay = MeshCrypto.day(of: nowMs)
         }
         guard let seed = pendingSeed else { return nil }
@@ -91,28 +122,32 @@ struct MeshContactLink: Codable, Equatable {
 
     /// Applies a received link message; returns the message to send back, if any.
     /// - An answer (ack true) links our pending offer; with no pending offer it's ignored (no loops).
-    /// - An offer while our own is pending links to it with no reply: both sides reach the same pair.
-    ///   Our offered seed is kept as the answer (already sent), so if they never saw our offer and
-    ///   repeat theirs, they get it and link to the same pair (ios-alignment-7 §4.1).
     /// - An offer we already linked to (a repeat or a queued second copy) gets the identical answer
     ///   again, never a new seed: a new seed would leave the two sides on different keys.
-    /// - Any other offer (first contact, or a partner who reset) links with a new seed of ours, sent
-    ///   back with ack true.
+    /// - An offer while our own is pending links to it with no reply: both sides reach the same pair.
+    ///   This includes two phones re-linking at once. Our offered seed is kept as the answer (already
+    ///   sent), so if they never saw our offer and repeat theirs, they get it and link to the same
+    ///   pair (ios-alignment-7 §4.1).
+    /// - Any other offer (first contact, a partner who reset or is re-linking) links with a new seed
+    ///   of ours, sent back with ack true.
+    /// "Our offer" is always one this version made (`pendingPQ`), so every pair key holds a seed of ours
+    /// that only travelled in quantum-resistant chats, even if theirs was picked up later by a sweep.
+    /// Only call this with a link message from a quantum-resistant chat.
     mutating func receive(_ offer: MeshLinkOffer, nowMs: UInt64,
                           newSeed: () -> Data = { MeshCrypto.randomBytes(32) }) -> MeshLinkOffer? {
         guard offer.seed.count == 32 else { return nil }
         let theirHash = MeshCrypto.sha256(offer.seed)
         if offer.ack {
-            guard theirSeedHash != theirHash, let mine = pendingSeed else { return nil }
+            guard theirSeedHash != theirHash, let mine = pqPendingSeed else { return nil }
             return link(mySeed: mine, myDay: pendingDay, offer, theirHash, nowMs: nowMs, keep: .nothing, newSeed: newSeed)
-        }
-        if keys == nil, let mine = pendingSeed {
-            return link(mySeed: mine, myDay: pendingDay, offer, theirHash, nowMs: nowMs, keep: .sentOffer, newSeed: newSeed)
         }
         if keys != nil, theirSeedHash == theirHash {
             guard let seed = answerSeed, nowMs < answerUntilMs else { return nil }
             answerUnsent = true
             return MeshLinkOffer(seed: seed, day: answerDay, ack: true)
+        }
+        if let mine = pqPendingSeed {
+            return link(mySeed: mine, myDay: pendingDay, offer, theirHash, nowMs: nowMs, keep: .sentOffer, newSeed: newSeed)
         }
         let mine = newSeed()
         let today = MeshCrypto.day(of: nowMs)
@@ -152,6 +187,7 @@ struct MeshContactLink: Codable, Equatable {
         guard let root = MeshCrypto.contactRoot(mySeed: mySeed, theirSeed: offer.seed) else {
             let seed = newSeed()
             pendingSeed = seed
+            pendingPQ = true
             pendingDay = MeshCrypto.day(of: nowMs)
             offersSent = 0
             keys = nil
@@ -162,9 +198,11 @@ struct MeshContactLink: Codable, Equatable {
         var k = MeshPairKeys(dayKey: root.key, day: max(myDay, offer.day), previousKey: nil)
         _ = k.refresh(nowMs: nowMs)
         keys = k
+        pqLinked = true
         myRole = root.myRole
         theirSeedHash = theirHash
         pendingSeed = nil
+        pendingPQ = nil
         pendingDay = 0
         switch keep {
         case .nothing:

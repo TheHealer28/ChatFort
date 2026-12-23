@@ -147,7 +147,7 @@ struct NearbyDirectView: View {
                     .font(.title2)
                     .fontWeight(.bold)
 
-                Text("Connect directly with nearby ChatFort users via Bluetooth and WiFi — no internet needed.")
+                Text("Connect directly with iPhones next to you that have Nearby Mode on too, via Bluetooth and WiFi — no internet needed.")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -158,7 +158,7 @@ struct NearbyDirectView: View {
             VStack(spacing: 12) {
                 featureCard(icon: "wifi.slash", title: "No Internet Required", detail: "Works during shutdowns & blackouts")
                 featureCard(icon: "lock.shield.fill", title: "Encrypted link", detail: "Traffic is encrypted — you approve who can message you")
-                featureCard(icon: "person.2.fill", title: "Auto-Discovery", detail: "Finds nearby users automatically")
+                featureCard(icon: "person.2.fill", title: "Auto-Discovery", detail: "Finds nearby iPhones that have it on")
                 featureCard(icon: "bolt.fill", title: "Instant Setup", detail: "Enable the toggle above to start")
             }
             .padding(.horizontal, 24)
@@ -192,10 +192,10 @@ struct NearbyDirectView: View {
                 .foregroundColor(InqalaabGreen)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(LocalizedStringKey(title))
                     .font(.subheadline)
                     .fontWeight(.medium)
-                Text(detail)
+                Text(LocalizedStringKey(detail))
                     .font(.caption)
                     .foregroundColor(.secondary)
             }

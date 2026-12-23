@@ -1333,14 +1333,68 @@ updatePeerChatVRange conn@Connection {connId, connChatVersion = v, peerChatVRang
 updateMemberChatVRange :: GroupMember -> Connection -> VersionRangeChat -> CM (GroupMember, Connection)
 updateMemberChatVRange mem@GroupMember {groupMemberId, memberChatVRange} conn@Connection {connId, connChatVersion = v, peerChatVRange} msgVRange = do
   v' <- lift $ upgradedConnVersion v msgVRange
-  if msgVRange /= peerChatVRange || v' /= v || msgVRange /= memberChatVRange
+  (mem', conn') <-
+    if msgVRange /= peerChatVRange || v' /= v || msgVRange /= memberChatVRange
+      then do
+        withStore' $ \db -> do
+          setPeerChatVRange db connId v' msgVRange
+          setMemberChatVRange db groupMemberId msgVRange
+        let conn' = conn {connChatVersion = v', peerChatVRange = msgVRange}
+        pure (mem {memberChatVRange = msgVRange, activeConn = Just conn'}, conn')
+      else pure (mem, conn)
+  -- ChatFort (PQ map row 1): member connections turn on quantum-resistant encryption once both sides are on chat v8,
+  -- as contacts do in updatePeerChatVRange. A member whose app doesn't turn it on ignores the KEM proposal (the
+  -- ratchet only accepts it when its own side has it on), so groups with older or stock SimpleX members keep working.
+  let Connection {connChatVersion = cv, pqSupport = pqSup, pqEncryption = pqEnc} = conn'
+  if cv >= pqEncryptionCompressionVersion && (pqSup /= PQSupportOn || pqEnc /= PQEncOn)
     then do
-      withStore' $ \db -> do
-        setPeerChatVRange db connId v' msgVRange
-        setMemberChatVRange db groupMemberId msgVRange
-      let conn' = conn {connChatVersion = v', peerChatVRange = msgVRange}
-      pure (mem {memberChatVRange = msgVRange, activeConn = Just conn'}, conn')
-    else pure (mem, conn)
+      withStore' $ \db -> updateConnSupportPQ db connId PQSupportOn PQEncOn
+      let conn'' = conn' {pqSupport = PQSupportOn, pqEncryption = PQEncOn} :: Connection
+      pure (mem' {activeConn = Just conn''} :: GroupMember, conn'')
+    else pure (mem', conn')
+
+-- | ChatFort (PQ map row 1): stores whether a member connection's messages arrive quantum resistant (its
+-- pqRcvEnabled), so the apps can show it. No chat items, unlike contacts: a group would fill up with them.
+updateMemberPQRcv :: Connection -> MsgMeta -> CM ()
+updateMemberPQRcv Connection {connId, pqRcvEnabled} MsgMeta {pqEncryption} =
+  when (pqRcvEnabled /= Just pqEncryption) $
+    withStore' (\db -> updateConnPQRcvEnabled db connId pqEncryption) `catchAllErrors` \_ -> pure ()
+
+-- ChatFort (PQ map row 1): the quantum-resistant handshake on a member connection.
+--
+-- The KEM is only agreed at ratchet steps, so it needs messages in both directions. A member who never sends (a reader
+-- of a broadcast group, or anyone with group receipts off) would stay classical. So when a member connection switches
+-- to PQ, this side sends x.grp.pq, and each side answers it with the next step until both directions of the connection
+-- are quantum resistant, for at most maxMemberPQSteps steps. Two ChatFort apps need about 5 steps. Apps without this
+-- change don't answer, so they get one x.grp.pq per connection, which they ignore (no chat item).
+maxMemberPQSteps :: Int
+maxMemberPQSteps = 8
+
+-- | Starts the handshake after a received message switched the member connection to PQ (updateMemberChatVRange).
+startMemberPQ :: VersionRangeChat -> User -> GroupId -> Int64 -> CM ()
+startMemberPQ vr user groupId connId = do
+  conn@Connection {pqEncryption} <- withStore $ \db -> getConnectionById db vr user connId
+  when (pqEncryption == PQEncOn) $ void $ sendDirectMemberMessage conn (XGrpPQ 1) groupId
+
+-- | Answers a member's x.grp.pq with the next step, unless both directions are already quantum resistant.
+memberPQStep :: Connection -> MsgMeta -> GroupId -> Int -> CM ()
+memberPQStep conn@Connection {pqEncryption = pqEnc, pqSndEnabled} MsgMeta {pqEncryption = pqRcv} groupId step =
+  when (pqEnc == PQEncOn && step < maxMemberPQSteps && not bothPQ) $
+    void (sendDirectMemberMessage conn (XGrpPQ (step + 1)) groupId) `catchAllErrors` \_ -> pure ()
+  where
+    bothPQ = pqRcv == PQEncOn && pqSndEnabled == Just PQEncOn
+
+-- | Switches ready member connections to PQ when the user sends to them, and starts the handshake. Without it a member
+-- who never sends and updated before the sender would stay classical: its own start went to the sender's old app.
+startMembersPQOnSend :: GroupId -> [Connection] -> CM ()
+startMembersPQOnSend groupId conns = forM_ (L.nonEmpty $ filter toStart conns) $ \cs -> do
+  withStore' $ \db -> forM_ cs $ \Connection {connId} -> updateConnSupportPQ db connId PQSupportOn PQEncOn
+  SndMessage {msgId, msgBody} <- createSndMessage (XGrpPQ 1) (GroupId groupId)
+  let req c = Right (c {pqSupport = PQSupportOn, pqEncryption = PQEncOn} :: Connection, MsgFlags {notification = False}, (VRValue Nothing msgBody, [msgId]))
+  void $ deliverMessagesB $ L.map req cs
+  where
+    toStart Connection {connStatus, connChatVersion = cv, pqSupport, pqEncryption} =
+      connStatus == ConnReady && cv >= pqEncryptionCompressionVersion && (pqSupport /= PQSupportOn || pqEncryption /= PQEncOn)
 
 upgradedConnVersion :: VersionChat -> VersionRangeChat -> CM' VersionChat
 upgradedConnVersion v peerVR = do
@@ -1899,6 +1953,8 @@ sendGroupMessages_ _user gInfo@GroupInfo {groupId} recipientMembers events = do
   let (pendingMemIds, pendingReqs) = preparePending sndMsgs_ toPending
   stored <- lift $ withStoreBatch (\db -> map (bindRight $ createPendingMsg db) pendingReqs)
   when (length stored /= length pendingMemIds) $ logError "sendGroupMessages_: pendingMemIds and stored length mismatch"
+  -- ChatFort (PQ map row 1): see startMembersPQOnSend
+  startMembersPQOnSend groupId (map snd $ toSendSeparate <> toSendBatched) `catchAllErrors` \_ -> pure ()
   -- Zip for easier access to results
   let sentTo = zipWith3 (\mId mReq r -> (mId, fmap (\(_, _, (_, msgIds)) -> msgIds) mReq, r)) sendToMemIds msgReqs delivered
       pending = zipWith3 (\mId pReq r -> (mId, fmap snd pReq, r)) pendingMemIds pendingReqs stored

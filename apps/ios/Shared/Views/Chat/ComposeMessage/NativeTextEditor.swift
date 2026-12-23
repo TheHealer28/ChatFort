@@ -28,11 +28,13 @@ struct NativeTextEditor: UIViewRepresentable {
         field.backgroundColor = .clear
         field.text = text
         field.textAlignment = alignment(text)
+        field.updateWritingDirection()
         field.autocapitalizationType = .sentences
         field.setOnTextChangedListener { newText, images in
             if !disableEditing {
                 text = newText
                 field.textAlignment = alignment(text)
+                field.updateWritingDirection()
                 field.updateFont()
                 // Speed up the process of updating layout, reduce jumping content on screen
                 field.updateHeight()
@@ -61,6 +63,7 @@ struct NativeTextEditor: UIViewRepresentable {
         if field.markedTextRange == nil && field.text != text {
             field.text = text
             field.textAlignment = alignment(text)
+            field.updateWritingDirection()
             field.updateFont()
             field.updateHeight(updateBindingNow: false)
             field.placeholder = text.isEmpty ? placeholder : ""
@@ -87,6 +90,22 @@ struct NativeTextEditor: UIViewRepresentable {
 
 private func alignment(_ text: String) -> NSTextAlignment {
     isRightToLeft(text) ? .right : .left
+}
+
+// Inqalaab: the direction of a paragraph's first letter (Unicode bidi rules P2-P3), as a sent message
+// bubble draws it. Digits and punctuation are skipped; nil when there is no letter.
+private func firstStrongDirection(_ s: String) -> NSWritingDirection? {
+    for u in s.unicodeScalars {
+        let v = u.value
+        let rtlBlock = (0x0590...0x08FF).contains(v) || (0xFB1D...0xFDFF).contains(v) || (0xFE70...0xFEFF).contains(v)
+            || (0x10800...0x10FFF).contains(v) || (0x1E800...0x1EFFF).contains(v)
+        if rtlBlock {
+            if u.properties.numericType == nil && v != 0x060C { return .rightToLeft }
+        } else if u.properties.isAlphabetic {
+            return .leftToRight
+        }
+    }
+    return nil
 }
 
 class CustomUITextField: UITextView, UITextViewDelegate {
@@ -136,6 +155,26 @@ class CustomUITextField: UITextView, UITextViewDelegate {
                 }
             }
         }
+    }
+
+    // Inqalaab: UIKit resolves a "natural" paragraph direction from the app's language, so in the Urdu
+    // UI an English paragraph set from code (a draft, or a message being edited) got a right-to-left
+    // base, and its final "." or "?" was drawn at the start of the line (and the reverse in the English
+    // UI). Each paragraph now takes the direction of its first letter, as the sent bubble does. The
+    // alignment stays as textAlignment sets it. Attributes only, so the selection is kept.
+    func updateWritingDirection() {
+        let s = text as NSString
+        guard s.length > 0 else { return }
+        let fallback: NSWritingDirection = textAlignment == .right ? .rightToLeft : .leftToRight
+        textStorage.beginEditing()
+        s.enumerateSubstrings(in: NSRange(location: 0, length: s.length), options: [.byParagraphs, .substringNotRequired]) { _, range, enclosingRange, _ in
+            let current = self.textStorage.attribute(.paragraphStyle, at: enclosingRange.location, effectiveRange: nil) as? NSParagraphStyle
+            let style = (current?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            style.alignment = self.textAlignment
+            style.baseWritingDirection = firstStrongDirection(s.substring(with: range)) ?? fallback
+            self.textStorage.addAttribute(.paragraphStyle, value: style, range: enclosingRange)
+        }
+        textStorage.endEditing()
     }
 
     func updateFont() {

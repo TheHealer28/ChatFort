@@ -1648,7 +1648,9 @@ processChatCommand vr nm = \case
     (g, m) <- withFastStore $ \db -> (,) <$> getGroupInfo db vr user gId <*> getGroupMember db vr user gId gMemberId
     case memberConnId m of
       Just connId -> do
-        cStats@ConnectionStats {ratchetSyncState = rss} <- withAgent $ \a -> synchronizeRatchet a connId PQSupportOff force
+        -- ChatFort (PQ map row 1): keep the member connection's quantum-resistant setting, as contacts do.
+        let pqSup = maybe PQSupportOff (\Connection {pqSupport} -> pqSupport) (memberConn m)
+        cStats@ConnectionStats {ratchetSyncState = rss} <- withAgent $ \a -> synchronizeRatchet a connId pqSup force
         (g', m', scopeInfo) <- mkGroupChatScope g m
         createInternalChatItem user (CDGroupSnd g' scopeInfo) (CISndConnEvent . SCERatchetSync rss . Just $ groupMemberRef m') Nothing
         pure $ CRGroupMemberRatchetSyncStarted user g' m' cStats

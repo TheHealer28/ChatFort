@@ -537,7 +537,8 @@ struct GroupCallStartSheet: View {
     }
 
     private func memberRow(_ m: GroupMember) -> some View {
-        let callable = GroupCallCoordinator.shared.contact(for: m) != nil
+        let hasContact = GroupCallCoordinator.shared.contact(for: m) != nil
+        let callable = GroupCallCoordinator.shared.callableContact(for: m) != nil
         let on = selected.contains(m.memberId)
         return Button {
             toggle(m.memberId)
@@ -549,7 +550,7 @@ struct GroupCallStartSheet: View {
                         .foregroundColor(.primary)
                         .lineLimit(1)
                     if !callable {
-                        Text("Not connected to you directly")
+                        Text(hasContact ? "Your chat isn't quantum-resistant yet" : "Not connected to you directly")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -607,7 +608,7 @@ struct GroupCallStartSheet: View {
         let all = await apiListMembers(groupInfo.groupId)
             .filter { $0.memberCurrent && $0.memberId != localId }
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-        let callable = all.filter { GroupCallCoordinator.shared.contact(for: $0) != nil }
+        let callable = all.filter { GroupCallCoordinator.shared.callableContact(for: $0) != nil }
         await MainActor.run {
             members = all
             selected = Set(callable.prefix(Self.maxOthers).map { $0.memberId })

@@ -158,6 +158,13 @@ struct GroupMemberInfoView: View {
                         }
                     }
 
+                    // ChatFort (PQ map row 1): member connections turn quantum resistant once both apps support it.
+                    if let conn = member.activeConn {
+                        Section {
+                            infoRow("E2E encryption", e2eEncryptionText(conn))
+                        }
+                    }
+
                     if let connStats = connectionStats {
                         Section(header: Text("Servers").foregroundColor(theme.colors.secondary)) {
                             // TODO network connection status

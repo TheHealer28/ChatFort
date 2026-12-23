@@ -2800,6 +2800,9 @@ func processReceivedMsg(_ res: ChatEvent) async {
         if await GroupCallCoordinator.shared.claimCallEnded(contact) { break }
         if let invitation = await MainActor.run(body: { m.callInvitations.removeValue(forKey: contact.id) }) {
             CallController.shared.reportCallRemoteEnded(invitation: invitation)
+        } else {
+            // Inqalaab: rung from a push while ChatFort was closed, so the invitation was never loaded.
+            await MainActor.run { CallController.shared.reportPushKitCallRemoteEnded(contactId: contact.id) }
         }
         await withCall(contact) { call in
             await m.callCommand.processCommand(.end)
@@ -2894,6 +2897,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
         if active(user) {
             await MainActor.run {
                 m.updateContact(contact)
+                // ChatFort: a chat that just became quantum resistant can be linked for the Crowd mesh now.
+                if contact.activeConn?.connPQEnabled == true { MeshLinkBridge.refresh() }
             }
         }
     default:

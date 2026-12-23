@@ -2,8 +2,8 @@
 //  MeshLinkBridge.swift
 //  ChatFort — Crowd mesh
 //
-//  Links ChatFort contacts for the mesh through their chats (wire v3): sends each ready
-//  direct contact of the active profile a hidden "chatfortMeshLink" message with a random seed,
+//  Links ChatFort contacts for the mesh through their chats (wire v3): sends each ready, quantum-
+//  resistant direct contact of the active profile a hidden "chatfortMeshLink" message with a random seed,
 //  handles the ones that arrive, and deletes them locally (internal mode) right away. They never
 //  show: not in the chat list, the chat, the unread count or a notification (the NSE skips them).
 //  Link messages for another profile stay in its database until that profile is active.
@@ -38,6 +38,18 @@ enum MeshLinkBridge {
     /// Never sent: identifies the contact, and a reused contact ID never matches an old one.
     static func binding(userId: Int64, contact: Contact) -> String {
         "u\(userId):c\(contact.contactId)@\(Int64((contact.createdAt.timeIntervalSince1970 * 1000).rounded()))"
+    }
+
+    /// The pair key comes from the two seeds, so seeds only travel in a quantum-resistant chat
+    /// (its chat info shows "Quantum resistant"; ios-alignment-32). Others stay unlinked until it upgrades.
+    private static func quantumResistant(_ contact: Contact) -> Bool {
+        contact.activeConn?.connPQEnabled == true
+    }
+
+    /// Link messages can go to this contact now. "Delete conversation" keeps the contact but its chat
+    /// must stay hidden: no link messages.
+    private static func canSendLink(_ contact: Contact) -> Bool {
+        contact.ready && contact.active && !contact.chatDeleted && quantumResistant(contact)
     }
 
     /// Wipes: forget queued sends and memos, and drop work in flight.
@@ -77,8 +89,7 @@ enum MeshLinkBridge {
             let b = binding(userId: userId, contact: contact)
             names[b] = contact.chatViewName
             directChats.append(chat.id)
-            // "Delete conversation" keeps the contact but its chat must stay hidden: no offers.
-            if contact.ready && contact.active && !contact.chatDeleted { ready[b] = contact.contactId }
+            if canSendLink(contact) { ready[b] = contact.contactId }
             // Unhandled link messages that arrived for this app are unread (never shown).
             let last = chat.chatItems.last
             let mayHoldLink = chat.chatStats.unreadCount > 0 || last?.content.msgContent?.isChatfortMeshLink == true
@@ -150,10 +161,12 @@ enum MeshLinkBridge {
         guard handledItems.insert(itemId).inserted else { return }
         if handledItems.count > 2000 { handledItems = [itemId] }
         guard link.v == 3, let seed = Data(base64URLNoPad: link.seed), seed.count == 32, link.day >= 0 else { return }
+        // A seed from a chat that isn't quantum resistant is ignored (the item is still deleted).
+        guard quantumResistant(contact) else { return }
         let b = binding(userId: userId, contact: contact)
         let offer = MeshLinkOffer(seed: seed, day: UInt64(link.day), ack: link.ack)
         // The answer is saved as unsent first: if it can't go now, the next refresh sends it.
-        if let reply = CrowdMesh.shared.receiveLinkOffer(offer, from: b), contact.ready && contact.active && !contact.chatDeleted {
+        if let reply = CrowdMesh.shared.receiveLinkOffer(offer, from: b), canSendLink(contact) {
             enqueue(Outgoing(userId: userId, contactId: contact.contactId, binding: b, offer: reply))
         }
     }

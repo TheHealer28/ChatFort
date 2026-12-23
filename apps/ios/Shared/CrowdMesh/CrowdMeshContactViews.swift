@@ -36,7 +36,7 @@ struct CrowdMeshContactRow: View {
                 HStack {
                     CrowdMeshContactPresence(contact: contact)
                         .font(.subheadline)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     Spacer(minLength: 8)
                     if contact.unread > 0 {
                         CrowdMeshUnreadBadge(count: contact.unread)
@@ -66,7 +66,9 @@ struct CrowdMeshContactPresence: View {
         } else if let heard = contact.lastHeard {
             Text("Last nearby \(Text(heard, style: .relative)) ago").foregroundColor(.secondary)
         } else {
-            Text("Not seen nearby").foregroundColor(.secondary)
+            // ChatFort: contacts are only checked when their chat is opened (no automatic pings, which would let a
+            // nearby recorder tie two contacts together), so say how to check rather than "not nearby".
+            Text("Open the chat to see if they're nearby").foregroundColor(.secondary)
         }
     }
 }

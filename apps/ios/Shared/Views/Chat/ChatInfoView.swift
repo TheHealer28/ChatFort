@@ -18,6 +18,13 @@ func infoRow(_ title: LocalizedStringKey, _ value: String) -> some View {
     }
 }
 
+/// The "E2E encryption" value for a contact's or group member's connection.
+func e2eEncryptionText(_ conn: Connection) -> String {
+    conn.connPQEnabled
+    ? NSLocalizedString("Quantum resistant", comment: "e2e encryption info")
+    : NSLocalizedString("Standard", comment: "e2e encryption info")
+}
+
 func infoRow(_ title: Text, _ value: String) -> some View {
     HStack {
         title
@@ -213,7 +220,7 @@ struct ChatInfoView: View {
 
                     if let conn = contact.activeConn {
                         Section {
-                            infoRow(Text(String("E2E encryption")), conn.connPQEnabled ? "Quantum resistant" : "Standard")
+                            infoRow("E2E encryption", e2eEncryptionText(conn))
                         }
                     }
 

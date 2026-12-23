@@ -895,6 +895,7 @@ processAgentMessageConn vr user@User {userId} corrId agentConnId agentMessage = 
       MSG msgMeta _msgFlags msgBody -> do
         tags <- newTVarIO []
         withAckMessage "group msg" agentConnId msgMeta True (Just tags) $ \eInfo -> do
+          updateMemberPQRcv conn msgMeta
           -- possible improvement is to choose scope based on event (some events specify scope)
           (gInfo', m', scopeInfo) <- mkGroupChatScope gInfo m
           checkIntegrityCreateItem (CDGroupRcv gInfo' scopeInfo m') msgMeta `catchAllErrors` \_ -> pure ()
@@ -905,9 +906,18 @@ processAgentMessageConn vr user@User {userId} corrId agentConnId agentMessage = 
                 forwardMsgs groupForwardScope (L.reverse fwdMsgs) `catchAllErrors` eToView
             when shouldDelConns $ deleteGroupConnections gInfo' True
           withRcpt <- checkSendRcpt $ rights aChatMsgs
+          -- ChatFort (PQ map row 1): if this message switched the member connection to PQ, start the handshake
+          -- (startMemberPQ in Internal). A batch with x.grp.pq is answered by memberPQStep instead.
+          let Connection {connId = pqConnId, pqEncryption = connPQ} = conn
+          unless (connPQ == PQEncOn || shouldDelConns || any isGrpPQ aChatMsgs) $
+            startMemberPQ vr user groupId pqConnId `catchAllErrors` \_ -> pure ()
           pure (withRcpt, shouldDelConns)
         where
           aChatMsgs = parseChatMessages msgBody
+          isGrpPQ :: Either String AChatMessage -> Bool
+          isGrpPQ = \case
+            Right (ACMsg _ ChatMessage {chatMsgEvent = XGrpPQ _}) -> True
+            _ -> False
           brokerTs = metaBrokerTs msgMeta
           processAChatMsg ::
             GroupInfo
@@ -979,6 +989,7 @@ processAgentMessageConn vr user@User {userId} corrId agentConnId agentMessage = 
               XInfoProbeCheck probeHash -> (Nothing, False) <$ xInfoProbeCheck (COMGroupMember m'') probeHash
               XInfoProbeOk probe -> (Nothing, False) <$ xInfoProbeOk (COMGroupMember m'') probe
               BFileChunk sharedMsgId chunk -> (Nothing, False) <$ bFileChunkGroup gInfo' sharedMsgId chunk msgMeta
+              XGrpPQ step -> (Nothing, False) <$ memberPQStep conn' msgMeta groupId step
               _ -> (Nothing, False) <$ messageError ("unsupported message: " <> tshow event)
           checkSendRcpt :: [AChatMessage] -> CM Bool
           checkSendRcpt aMsgs = do

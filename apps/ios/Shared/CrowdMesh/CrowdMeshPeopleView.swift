@@ -359,6 +359,13 @@ struct CrowdMeshPrivateChatView: View {
         VStack(spacing: 0) {
             CrowdMeshStatusNotice()
             CrowdMeshBanner(icon: "lock.fill", text: Text("Private: only they can read it."), detail: reach, tint: InqalaabGreen)
+            // ios-alignment-33 (PQ map row 6): People chats use P-256 key exchange, so a recording can be read later.
+            CrowdMeshBanner(
+                icon: "exclamationmark.triangle.fill",
+                text: Text("Not quantum-safe: someone recording nearby could read these messages later. For anything sensitive, use a Team or one of your ChatFort contacts."),
+                tint: .orange,
+                tintedText: true
+            )
             CrowdMeshMessageList(messages: messages, moderation: CrowdMeshModeration(place: "Private chat", contactId: chatId))
             CrowdMeshComposeBar(text: $draft, placeholder: "Private message") { mesh.sendPrivate(chatId, text: $0) }
         }
