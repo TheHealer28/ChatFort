@@ -16,6 +16,8 @@ contains no analytics, advertising or tracking.
   assign you a user ID.
 - **No analytics or tracking.** There is no usage tracking, crash reporting, advertising, tracking SDKs
   or cookies.
+- **A notification token, if you use push notifications.** It's a code that lets our notification server
+  wake your phone. We use it only for that, and it's deleted when you turn them off (section 4).
 - **What you choose to email us.** If you write to us, including when you report a message or a person
   (section 7), we receive what you send and your email address. We use it only to reply and to improve
   safety, for example the word filter. We don't share it, except to report child sexual abuse material
@@ -59,8 +61,19 @@ contains no analytics, advertising or tracking.
   to wake your phone when a message arrives.
 - The notification server sees the token, but not your messages or contacts.
 - Turning notifications off removes the token. You can hide message previews in Settings.
-- On Android, ChatFort uses no push service and registers no token: the app checks for new messages
-  itself, with a background service (shown as an ongoing notification) or periodically.
+- On Android, since version 1.2, you choose how messages and calls reach you, and you can change it in
+  Settings:
+  - **Google wake-up:** the app registers a device token with ChatFort's notification server. When a
+    message or call arrives, that server asks Google's push service (Firebase Cloud Messaging) to wake your
+    phone with an empty signal. Google doesn't get your messages, calls, contacts or profile. When you turn
+    it on, a code that Google can't read is sent once, to check the token. Google can tell that ChatFort is
+    on your phone and when it's woken, and sees technical details such as your IP address, phone model and
+    app version.
+  - **Always on, or periodic checks:** no push service and no token. The app checks for new messages itself,
+    with a background service (shown as an ongoing notification) or periodically.
+- If you turn Google wake-up off, the token is deleted from ChatFort's server and from Google, and the app
+  stops contacting Google.
+- Android versions before 1.2 use no push service.
 
 ## 5. Crowd mesh (messaging without internet)
 
@@ -156,7 +169,8 @@ To have anything you emailed us deleted, ask us.
 
 ## 11. Children
 
-ChatFort is for people aged 18 and over (see the Terms of Use). It collects no personal data from anyone.
+ChatFort is for people aged 18 and over (see the Terms of Use). We don't knowingly collect anything from
+children.
 How we handle child safety reports is set out in the Child Safety Standards in our Community Guidelines.
 
 ## 12. Changes to this policy
