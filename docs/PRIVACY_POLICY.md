@@ -1,7 +1,7 @@
 # ChatFort Privacy Policy
 
 **Effective date:** March 2, 2026
-**Last updated:** October 21, 2026
+**Last updated:** December 24, 2026
 
 ## Summary
 
@@ -16,7 +16,7 @@ contains no analytics, advertising or tracking.
   assign you a user ID.
 - **No analytics or tracking.** There is no usage tracking, crash reporting, advertising, tracking SDKs
   or cookies.
-- **What you choose to email us.** If you write to us, including when you report a crowd mesh message
+- **What you choose to email us.** If you write to us, including when you report a message or a person
   (section 7), we receive what you send and your email address. We use it only to reply and to improve
   safety, for example the word filter. We don't share it, except to report child sexual abuse material
   to the authorities (see the Child Safety Standards) or when the law requires it. We delete it on
@@ -46,8 +46,10 @@ contains no analytics, advertising or tracking.
 - Our messaging and call servers don't log your IP address or who you talk to.
 - The app downloads the current list of ChatFort's servers from our own web service, and, when you make
   or receive a call, the list of call servers with a temporary login. As with any web request, that
-  service sees your IP address. Nothing else about you is sent. The service runs on Cloudflare, which may
-  keep standard request logs, such as IP addresses, for a few days.
+  service sees your IP address. Nothing else about you is sent, and we don't keep logs of these requests.
+  The service runs on Cloudflare, which handles your IP address to deliver the request and may keep
+  network data for security, as Cloudflare's privacy policy describes. If you set a SOCKS proxy (such as
+  Tor) in the network settings, these requests go through it, or aren't made if they can't.
 - The server software is open source.
 
 ## 4. Notifications
@@ -81,21 +83,22 @@ contains no analytics, advertising or tracking.
 
 ## 6. Nearby
 
-The optional Nearby feature lets you chat directly with phones next to you. No server is involved,
-and no location data is collected.
+On iPhone, the optional Nearby feature lets you chat directly with phones next to you. No server is
+involved, and no location data is collected.
 
 - **iPhone:** uses Multipeer Connectivity (Wi-Fi and Bluetooth); messages are encrypted between the
-  phones.
-- **Android:** Nearby rooms use Wi-Fi Direct, and Bluetooth to find rooms. Nearby room messages aren't
-  end-to-end encrypted: anyone nearby with the right tools can read them. The app shows this warning
-  too.
+  phones. Your Nearby chats, the people you've blocked and your agreement to the rules stay on your
+  iPhone. The emergency wipe erases them.
+- **Android:** has no Nearby rooms since version 1.1.27. Use the crowd mesh. In earlier versions, Nearby
+  room messages weren't end-to-end encrypted, and the app showed a warning.
 
 ## 7. Reporting and blocking
 
-- In the crowd mesh, long-press a message to report it or to block the sender. Blocking happens only on
-  your phone.
+- In the crowd mesh, and in Nearby on iPhone, long-press a message to report it or to block the sender.
+  Blocking happens only on your phone. On iPhone it also opens a report email, which you can send or
+  delete.
 - **Reporting opens an email in your own email app,** addressed to us. It contains:
-  - the message
+  - the message, or their latest messages if you report a person
   - the sender's nickname
   - a short sender ID
   - the time
@@ -103,8 +106,9 @@ and no location data is collected.
 
   You can read and change it before sending, and nothing is sent unless you send it. We receive your
   email address with it.
-- The crowd mesh has no accounts and no servers, so we can't identify anyone or delete messages from
-  other people's phones. We use reports to help the person who reported and to improve the word filter.
+- We act on reports within 24 hours. The crowd mesh and Nearby have no accounts and no servers, so we
+  can't identify anyone or delete messages from other people's phones. We use reports to help the person
+  who reported and to improve the word filter.
 - The offensive-word filter runs on your phone. Nothing about it is sent to us.
 
 ## 8. Safety features
@@ -134,10 +138,10 @@ Each permission is optional and is used only for its stated purpose.
 | Face ID, Touch ID or fingerprint | Optional app lock |
 | Bluetooth | The crowd mesh and Nearby |
 | Local Network (iPhone) | Nearby, and pairing with a desktop |
-| Nearby devices (Android 12 and later) | Finding phones for the crowd mesh and Nearby rooms (Bluetooth and Wi-Fi Direct) |
+| Nearby devices (Android 12 and later) | Finding phones for the crowd mesh (Bluetooth) |
 | Notifications | Message notifications |
 | Battery optimisation exemption (Android, optional) | Keeps messages and the crowd mesh running in the background |
-| Location (older Android versions) | Required by those versions to scan for Bluetooth and Wi-Fi Direct devices. ChatFort doesn't use it to locate you. |
+| Location (Android 11 and older) | Required by those versions to scan for Bluetooth devices. ChatFort doesn't use it to locate you. |
 
 ## 10. Deleting your data
 

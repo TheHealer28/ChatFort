@@ -1,7 +1,7 @@
 # ChatFort — Community Guidelines
 
 **Effective Date:** March 6, 2026
-**Last Updated:** October 19, 2026
+**Last Updated:** December 24, 2026
 
 ChatFort is a secure messaging app built for activists, organizers, journalists, and communities who need private communication. These guidelines exist to ensure the platform remains safe and respectful for everyone.
 
@@ -21,7 +21,7 @@ ChatFort is a secure messaging app built for activists, organizers, journalists,
 - Treat all users with respect and dignity.
 - Protect the privacy of others — do not share private conversations or personal information without consent.
 - Use group features responsibly — respect group rules set by administrators.
-- Report abusive content or behavior using the in-app tools: in groups, and in the crowd mesh.
+- Report abusive content or behavior using the in-app tools: in groups, in the crowd mesh, and in Nearby iPhones.
 - Use security features (emergency wipe, app lock) for their intended protective purpose.
 
 ---
@@ -59,7 +59,7 @@ The following are strictly prohibited on ChatFort:
 
 ## Child Safety Standards
 
-ChatFort, published by Your Healing Artist Limited, has **zero tolerance for child sexual abuse and exploitation (CSAE)**. These standards apply everywhere in ChatFort: private chats, groups, calls, files, Nearby rooms and the crowd mesh.
+ChatFort, published by Your Healing Artist Limited, has **zero tolerance for child sexual abuse and exploitation (CSAE)**. These standards apply everywhere in ChatFort: private chats, groups, calls, files, Nearby rooms, Nearby iPhones and the crowd mesh.
 
 ### Age
 
@@ -77,9 +77,9 @@ You must not use ChatFort to:
 
 ### How to report
 
-- **Crowd mesh:** long-press the message, then tap **Report**. This opens an email to the ChatFort team with the message, the sender's nickname and the time. Tap **Report and block** to block the sender at the same time.
+- **Crowd mesh and Nearby iPhones:** long-press the message, then tap **Report**. This opens an email to the ChatFort team with the message, the sender's nickname and the time. Tap **Report and block** to block the sender at the same time.
 - **Groups:** long-press the message and report it to the group's administrators, and email us as well.
-- **Any chat:** email us from **Settings › Send us email**, or write to [chatfort@yourhealingartist.com](mailto:chatfort@yourhealingartist.com) with the subject "Child safety". Use **Block & Delete** to cut off a contact.
+- **Any chat:** email us from **Settings › Send us email**, or write to [chatfort@yourhealingartist.com](mailto:chatfort@yourhealingartist.com) with the subject "Child safety". Use **Block & Delete** (Android) or **Delete contact** (iPhone and iPad) to cut off a contact.
 - **If a child is in immediate danger, contact your local police or emergency services first.**
 
 ### What we do
@@ -89,7 +89,7 @@ You must not use ChatFort to:
 - Where the material, or a link to it, is on servers we operate, we remove it or block access to it.
 - We report confirmed CSAM to the National Center for Missing & Exploited Children (NCMEC) or the relevant authority, such as the UK National Crime Agency.
 - We cooperate with law enforcement, within what we hold. ChatFort has no accounts, phone numbers or message content to hand over.
-- The crowd mesh has no servers. Content there stays on the phones that received it, and we cannot delete it from them. Block the sender, and report them to us and to the police.
+- The crowd mesh and Nearby iPhones have no servers. Content there stays on the phones that received it, and we cannot delete it from them. Block the sender, and report them to us and to the police.
 
 ### Child safety contact
 
@@ -102,7 +102,7 @@ Our child safety point of contact can be reached at [chatfort@yourhealingartist.
 ChatFort uses end-to-end encryption. This means:
 
 - **We cannot read your messages.** Content moderation relies on user-driven tools.
-- **We do not monitor conversations.** There is no scanning on any server. The crowd mesh word filter (below) runs only on your phone and sends nothing to us.
+- **We do not monitor conversations.** There is no scanning on any server. The word filter for the crowd mesh and Nearby iPhones (below) runs only on your phone and sends nothing to us.
 - **We do not have access to your data.** Enforcement depends on community participation.
 
 **We have zero tolerance for objectionable content and abusive users.**
@@ -116,12 +116,17 @@ ChatFort uses end-to-end encryption. This means:
 | **Remove member** | Groups | Group administrators can remove a member from the group entirely. |
 | **Leave group** | Groups | Removes you from any group instantly. |
 | **Group permissions** | Groups | Administrators can control who can send messages, add members, or share content. |
-| **Block & Delete** | 1:1 chats | Permanently blocks a contact, deletes all messages, and prevents them from messaging you again. They are not notified. |
+| **Block & Delete** (Android) | 1:1 chats | Permanently blocks a contact, deletes all messages, and prevents them from messaging you again. They are not notified. |
+| **Delete contact** (iPhone, iPad) | 1:1 chats | Permanently ends the connection and prevents them from messaging you again. You choose whether to keep the conversation and whether to notify them. |
 | **Clear chat** | Any chat | Permanently removes message history from your device. |
 | **Report message** | Crowd mesh | Long-press a message from someone else: opens an email to the ChatFort team with the message, the sender's nickname and the time. |
-| **Block** | Crowd mesh | Long-press a message or a person, or use Block in a private chat. Removes their messages from your phone, hides them from People and stops them messaging you privately. Messages from anyone using the same nickname are hidden too. Unblock in People › Blocked. |
+| **Block** | Crowd mesh | Long-press a message or a person, or use Block in a private chat. Removes their messages from your phone, hides them from People and stops them messaging you privately. Messages from anyone using the same nickname are hidden too. On iPhone and iPad it also opens an email to report them to us. Unblock in People › Blocked. |
 | **Word filter** | Crowd mesh | The Everyone channel won't send a message with offensive words (English, Roman Urdu, Urdu, Hindi). Received messages with such words are hidden until you tap Show. |
 | **Community rules** | Crowd mesh | You agree to the crowd mesh rules before you first start it. Read them again in People › Safety. |
+| **Report** | Nearby iPhones | Long-press a message, use "···" in the chat, or tap Report on a message request: opens an email to the ChatFort team with their name, the message and the time. |
+| **Block** | Nearby iPhones | In the same places. Removes their chat from your phone at once, shows nothing more from them, and opens an email to report them. Unblock under Safety › Blocked. |
+| **Word filter** | Nearby iPhones | Received messages with offensive words are hidden until you tap Show. |
+| **Community rules** | Nearby iPhones | You agree to the rules before you first switch it on. Read them again under Safety. |
 
 ### What Happens When You Report
 
@@ -130,13 +135,13 @@ ChatFort uses end-to-end encryption. This means:
 - Reports are visible to **group administrators only** (not to ChatFort developers or server operators).
 - Group administrators can take action including blocking or removing the reported member from the group.
 - ChatFort does not receive, store, or process report data on any server.
-- For unwanted 1:1 contacts, use Block & Delete.
+- For unwanted 1:1 contacts, use Block & Delete (Android) or Delete contact (iPhone and iPad).
 
-**In the crowd mesh:**
+**In the crowd mesh and in Nearby iPhones:**
 
-- A report is an email to the ChatFort team at [chatfort@yourhealingartist.com](mailto:chatfort@yourhealingartist.com), sent from your own email app. It contains the message (for a photo or voice note, its caption), the sender's nickname, the first part of their mesh ID, the time, and the app version. We also see your email address. The team name is not included.
+- A report is an email to the ChatFort team at [chatfort@yourhealingartist.com](mailto:chatfort@yourhealingartist.com), sent from your own email app. It contains the message (for a photo or voice note, its caption), the sender's nickname, their ID (in the crowd mesh, the first part of it), the time, and the app version. If you report a person, it contains their latest messages. We also see your email address. The team name is not included.
 - With no email app, you can copy the report and send it when you're online.
-- We review every report and respond promptly. The crowd mesh has no servers or accounts, so we cannot delete messages from other people's phones or ban a person from the mesh. Block the sender to stop seeing them at once.
+- **We review every report and act on it within 24 hours.** There are no servers or accounts, so we cannot delete messages from other people's phones or ban a person. Block the sender to stop seeing them at once. Someone who deletes and reinstalls ChatFort appears as a new person, and you can block them again.
 
 ---
 
@@ -149,13 +154,13 @@ ChatFort uses end-to-end encryption. This means:
 4. **Contact local authorities** if you face credible threats of violence or illegal activity.
 
 ### In a 1:1 conversation
-1. **Block & Delete the contact** to permanently stop all messages from that person.
+1. **Block & Delete the contact** (Android) or **delete the contact** (iPhone and iPad) to permanently stop all messages from that person.
 2. **Document evidence** — take screenshots before deleting if you may need them for authorities.
 3. **Contact local authorities** if you face credible threats of violence or illegal activity.
 
-### In the crowd mesh
+### In the crowd mesh or in Nearby iPhones
 1. **Report the message** (long-press it, then Report). Choose **Report and block** to block the sender at the same time.
-2. **Block the person** (long-press their message or their name in People, or use Block in a private chat).
+2. **Block the person** (long-press their message, or use Block in the chat; in the crowd mesh, also from their name in People).
 3. **Document evidence** before blocking: blocking removes their messages from your phone.
 4. **Contact local authorities** if you face credible threats of violence or illegal activity.
 

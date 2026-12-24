@@ -1,7 +1,7 @@
 # ChatFort — Terms of Use
 
 **Effective Date:** March 6, 2026
-**Last Updated:** October 19, 2026
+**Last Updated:** December 24, 2026
 
 ## 1. Acceptance of Terms
 
@@ -36,7 +36,7 @@ ChatFort is built for activists, organizers, and communities who need secure com
 - **Respect others.** Treat fellow users with dignity regardless of background, identity, or beliefs.
 - **Protect privacy.** Do not share private conversations, screenshots, or personal information of others without their consent.
 - **Use responsibly.** The security features in ChatFort exist to protect people facing real threats. Do not misuse them.
-- **Report abuse.** If you encounter abusive behavior in a group, use the in-app reporting feature to flag messages to group administrators. In the crowd mesh, long-press a message to report it to the ChatFort team or block the sender.
+- **Report abuse.** If you encounter abusive behavior in a group, use the in-app reporting feature to flag messages to group administrators. In the crowd mesh and in Nearby iPhones, long-press a message to report it to the ChatFort team or block the sender.
 
 ## 6. User-Generated Content
 
@@ -47,7 +47,7 @@ Because ChatFort uses end-to-end encryption, we cannot access, read, moderate, o
 - **Group message reporting:** You can report abusive messages within groups. Reports are sent to group administrators for review.
 - **Group member blocking:** Group administrators can block members from posting, preventing further messages from that member in the group.
 - **Group member removal:** Group administrators can remove members from groups.
-- **Block & Delete:** You can block and delete any 1:1 contact, which permanently severs the connection, deletes all messages, and prevents the contact from messaging you again. They are not notified.
+- **Block & Delete** (Android) or **Delete contact** (iPhone and iPad): You can cut off any 1:1 contact. This permanently ends the connection and prevents the contact from messaging you again. On Android it also deletes all messages, and they are not notified. On iPhone and iPad you choose whether to keep the conversation and whether to notify them.
 - **Leaving:** You can leave any group at any time.
 - **Clear chat:** You can clear the message history of any conversation.
 
@@ -55,11 +55,22 @@ Because ChatFort uses end-to-end encryption, we cannot access, read, moderate, o
 
 The crowd mesh lets you chat over Bluetooth with people nearby, without internet: in the public "Everyone" channel, in teams, and in private chats. People there appear under nicknames, often random ones. Before you first start the crowd mesh, you must agree to its rules, which match these Terms and our [Community Guidelines](COMMUNITY_GUIDELINES.md). In the crowd mesh:
 
-- **Report:** Long-press a message from someone else and tap **Report**. This opens an email to the ChatFort team at [chatfort@yourhealingartist.com](mailto:chatfort@yourhealingartist.com) with the message, the sender's nickname and part of their mesh ID, and the time. You send it from your own email app, so we also see your email address. If your phone has no email app, you can copy the report and send it later.
-- **Block:** Long-press a message, a person in the People list, or use **Block** in a private chat. Their messages are removed from your phone and no longer shown or notified, their private chat is closed, and they can no longer message you privately. Messages from anyone using the same nickname are hidden too. You can unblock people in People › Blocked.
+- **Report:** Long-press a message from someone else and tap **Report**. This opens an email to the ChatFort team at [chatfort@yourhealingartist.com](mailto:chatfort@yourhealingartist.com) with the message, the sender's nickname and part of their mesh ID, and the time. You send it from your own email app, so we also see your email address. If your phone has no email app, you can copy the report and send it later. On iPhone and iPad you can also report a person, with their latest messages, from the "···" menu of a private chat.
+- **Block:** Long-press a message, a person in the People list, or use **Block** in a private chat. Their messages are removed from your phone and no longer shown or notified, their private chat is closed, and they can no longer message you privately. Messages from anyone using the same nickname are hidden too. You can unblock people in People › Blocked. On iPhone and iPad, blocking also opens an email to report the person to us, which you can send or delete.
 - **Word filter:** Your phone checks crowd mesh messages for offensive words (English, Roman Urdu, Urdu and Hindi). The Everyone channel refuses to send a message that contains them, and received messages that contain them are hidden until you tap **Show**. The check runs only on your phone; nothing is sent to us.
 
-**We have zero tolerance for objectionable content and abusive users.** We review every report and respond promptly. The crowd mesh has no servers or accounts, so we cannot delete messages from other people's phones or ban a person from it; blocking takes effect on your phone at once.
+### Nearby iPhones
+
+On iPhone and iPad, Nearby iPhones lets you chat directly with someone right next to you, over Bluetooth and Wi-Fi, without internet. People there appear under random names. These chats are not private: do not share names, locations or plans in them. Before you first switch Nearby iPhones on, you must agree to its rules, which match these Terms and our [Community Guidelines](COMMUNITY_GUIDELINES.md). In Nearby iPhones (from version 1.8.1):
+
+- **Message requests:** A first message from someone new is a request. You can accept, decline, report or block it before any chat starts.
+- **Report:** Long-press a message, or use the "···" menu in the chat, and tap **Report**. This opens an email to the ChatFort team, as in the crowd mesh, with their latest messages if you report a person.
+- **Block:** In the same places. Their chat is removed from your phone at once, nothing more from them is shown, and an email opens to report them to us, which you can send or delete. You can unblock people under Safety › Blocked.
+- **Word filter:** Received messages with offensive words are hidden until you tap **Show**. The check runs only on your phone.
+
+### What we do with reports
+
+**We have zero tolerance for objectionable content and abusive users.** We review every report and act on it within 24 hours. The crowd mesh and Nearby iPhones have no servers or accounts, so we cannot delete messages from other people's phones or ban a person from them; blocking takes effect on your phone at once. Someone who deletes and reinstalls ChatFort appears as a new person, and you can block them again.
 
 ## 7. Intellectual Property
 
